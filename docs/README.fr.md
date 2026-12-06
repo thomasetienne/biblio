@@ -6,13 +6,21 @@ Cherche des livres dans Anna’s Archive depuis le terminal. Biblio récupère l
 
 ## Installation et usage
 
-Avec [uv](https://docs.astral.sh/uv/), tu peux chercher un titre du domaine public sans installer la commande de façon permanente.
+Avec [uv](https://docs.astral.sh/uv/), cherche *Orgueil et Préjugés* de Jane Austen sans installer la commande de façon permanente.
 
 ```bash
-uvx --python 3.11 --from "https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1'
+uvx --python 3.11 --from "$wheel" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
 ```
 
-La commande affiche les résultats et leurs empreintes. Repère le texte original de Jane Austen parmi les résultats. [Partage ton essai, en français ou en anglais](https://github.com/thomasetienne/biblio/discussions/2).
+Les résultats peuvent inclure des éditions annotées et des adaptations. Pour télécharger l’[édition du Projet Gutenberg](https://www.gutenberg.org/ebooks/1342) déjà vérifiée, lance ces commandes dans le même terminal.
+
+```bash
+demo_dir="$(mktemp -d)"
+uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
+```
+
+Biblio essaie les miroirs disponibles et affiche le chemin de l’EPUB vérifié dans le dossier temporaire. [Partage ton essai, en français ou en anglais](https://github.com/thomasetienne/biblio/discussions/2).
 
 Pour garder la commande, installe le paquet publié. Biblio nécessite Python 3.11 ou une version plus récente.
 

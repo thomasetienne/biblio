@@ -6,13 +6,21 @@
 
 ## Try it
 
-With [uv](https://docs.astral.sh/uv/) installed, try a public-domain title without installing a permanent command.
+With [uv](https://docs.astral.sh/uv/) installed, search for Jane Austen’s *Pride and Prejudice* without installing a permanent command.
 
 ```bash
-uvx --python 3.11 --from "https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1'
+uvx --python 3.11 --from "$wheel" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
 ```
 
-The command lists candidates and their checksums. Look for Jane Austen’s original among the results. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
+The live results can include annotations and adaptations. To download the verified [Project Gutenberg edition](https://www.gutenberg.org/ebooks/1342), run this in the same shell.
+
+```bash
+demo_dir="$(mktemp -d)"
+uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
+```
+
+Biblio tries the available mirrors and prints the path of the verified EPUB in the temporary directory. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
 
 ## Install
 
