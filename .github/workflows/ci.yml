@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.11'
+          - os: macos-latest
+            python: '3.14'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.11.16'
+      - name: Install locked dependencies
+        run: uv sync --locked --python '${{ matrix.python }}'
+      - name: Run tests
+        run: |
+          uv run --locked python -m unittest discover -s tests -v
+          uv run --locked python -m biblio_cli._vendor.folio selftest
+      - name: Build source and wheel distributions
+        run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --no-sources
+      - name: Install and check the built wheel
+        run: |
+          uv venv --python '${{ matrix.python }}' .ci-wheel
+          uv pip install --python .ci-wheel/bin/python dist/*.whl
+          .ci-wheel/bin/biblio --version
+          .ci-wheel/bin/biblio search --help

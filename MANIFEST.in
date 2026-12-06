@@ -1,0 +1,3 @@
+include CHANGELOG.md CONTRIBUTING.md uv.lock
+include .github/workflows/ci.yml
+include docs/README.fr.md docs/design.md docs/terminal-demo.png

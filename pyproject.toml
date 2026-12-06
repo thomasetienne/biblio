@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biblio-cli"
+version = "0.2.1"
+description = "Search Anna’s Archive and save verified ebooks from your terminal"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = [
+    "annas-archive-cli==0.2.0rc5",
+    "beautifulsoup4>=4.12,<5",
+    "httpx>=0.27,<1",
+]
+
+[project.scripts]
+biblio = "biblio_cli.cli:entrypoint"
+
+[project.urls]
+Repository = "https://github.com/thomasetienne/biblio"
+Issues = "https://github.com/thomasetienne/biblio/issues"
+Releases = "https://github.com/thomasetienne/biblio/releases"
+
+[tool.setuptools.packages.find]
+where = ["src"]
