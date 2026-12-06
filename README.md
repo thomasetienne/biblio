@@ -6,7 +6,17 @@
 
 ## Try it
 
-With [uv](https://docs.astral.sh/uv/) installed:
+With [uv](https://docs.astral.sh/uv/) installed, try a public-domain title without installing a permanent command.
+
+```bash
+uvx --python 3.11 --from https://github.com/thomasetienne/biblio/releases/download/v0.2.1/biblio_cli-0.2.1-py3-none-any.whl biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+```
+
+The command lists candidates and their checksums. Look for Jane Austen’s original among the results. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
+
+## Install
+
+Install Biblio to keep the command on your PATH.
 
 ```bash
 uv tool install https://github.com/thomasetienne/biblio/releases/download/v0.2.1/biblio_cli-0.2.1-py3-none-any.whl
