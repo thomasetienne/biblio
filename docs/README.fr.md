@@ -9,7 +9,7 @@ Cherche des livres dans Anna’s Archive depuis le terminal. Biblio récupère l
 Avec [uv](https://docs.astral.sh/uv/), tu peux chercher un titre du domaine public sans installer la commande de façon permanente.
 
 ```bash
-uvx --python 3.11 --from https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+uvx --python 3.11 --from "https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
 ```
 
 La commande affiche les résultats et leurs empreintes. Repère le texte original de Jane Austen parmi les résultats. [Partage ton essai, en français ou en anglais](https://github.com/thomasetienne/biblio/discussions/2).
@@ -17,7 +17,7 @@ La commande affiche les résultats et leurs empreintes. Repère le texte origina
 Pour garder la commande, installe le paquet publié. Biblio nécessite Python 3.11 ou une version plus récente.
 
 ```bash
-uv tool install https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl
+uv tool install "https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1"
 biblio search
 ```
 
