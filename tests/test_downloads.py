@@ -82,13 +82,18 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(self.download(isbn=ISBN, ext="epub"), 0)
         self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
 
-    def test_missing_or_ambiguous_isbn_stops_without_an_explicit_isbn(self):
+    def test_missing_isbn_suggests_manually_selecting_another_copy(self):
         self.fetch.return_value = 1
-        for identifiers in ((), (ISBN, OTHER_ISBN)):
-            with self.subTest(identifiers=identifiers):
-                self.record.return_value = page(*identifiers)
-                with self.assertRaisesRegex(RuntimeError, "--isbn"):
-                    self.download()
+        self.record.return_value = page()
+        with self.assertRaisesRegex(RuntimeError, "aucun ISBN.*biblio search"):
+            self.download()
+        self.client.search.assert_not_called()
+
+    def test_ambiguous_isbn_lists_the_identifiers_and_requests_an_explicit_isbn(self):
+        self.fetch.return_value = 1
+        self.record.return_value = page(ISBN, OTHER_ISBN)
+        with self.assertRaisesRegex(RuntimeError, f"{OTHER_ISBN}, {ISBN}.*--isbn"):
+            self.download()
         self.client.search.assert_not_called()
 
     def test_conflicting_explicit_isbn_is_rejected(self):

@@ -42,8 +42,13 @@ def download(
 
     original_isbns = record_isbns(original_page.text) if original_page is not None else set()
     if isbn is None:
-        if len(original_isbns) != 1:
-            detail = ", ".join(sorted(original_isbns)) or "aucun ISBN"
+        if not original_isbns:
+            raise RuntimeError(
+                "Copie indisponible. La notice ne contient aucun ISBN pour vérifier l’édition. "
+                "Relance biblio search avec le titre et l’auteur, puis choisis une autre copie."
+            )
+        if len(original_isbns) > 1:
+            detail = ", ".join(sorted(original_isbns))
             raise RuntimeError(f"Édition ambiguë sur la notice ({detail}). Précise l’ISBN avec --isbn.")
         isbn = original_isbns.pop()
     elif original_isbns and isbn not in original_isbns:

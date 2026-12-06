@@ -1,5 +1,10 @@
 # Historique
 
+## 0.3.0 — 2026-12-06
+
+- Ajoute `biblio search --json` pour utiliser les résultats dans des scripts sans invite interactive.
+- Donne une marche à suivre quand une copie est indisponible et que sa notice ne contient aucun ISBN.
+
 ## 0.2.1 — 2026-12-06
 
 - Première release publique avec installation depuis GitHub et sommes SHA-256.
