@@ -2,6 +2,7 @@
 
 import argparse
 from importlib.metadata import version
+import json
 import os
 from pathlib import Path
 import re
@@ -42,7 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     find.add_argument("--ext", help="Format du fichier, par exemple epub ou pdf")
     find.add_argument("--sort", choices=SORTS, default="relevance", help="Tri Anna’s Archive")
     find.add_argument("--limit", type=int, default=10, help="Nombre de résultats (10 par défaut)")
-    find.add_argument("--download", action="store_true", help="Choisir un résultat à télécharger")
+    output = find.add_mutually_exclusive_group()
+    output.add_argument("--download", action="store_true", help="Choisir un résultat à télécharger")
+    output.add_argument("--json", action="store_true", help="Écrire les résultats en JSON, sans invite")
     find.add_argument("--isbn", type=isbn_value, help="ISBN de l’édition pour le repli")
     find.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
 
@@ -53,6 +56,12 @@ def main(argv: list[str] | None = None) -> int:
     get.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
 
     args = parser.parse_args(argv)
+    if args.command == "search":
+        if args.limit < 1:
+            parser.error("--limit doit être supérieur à zéro.")
+        if args.json and not (args.query and args.query.strip()):
+            parser.error("--json nécessite un titre, un auteur ou un ISBN en argument.")
+
     env = os.environ.copy()
     # Évite de réutiliser les identifiants d’autres clients installés sur la machine.
     env.pop("ANNA_COOKIES", None)
@@ -65,8 +74,6 @@ def main(argv: list[str] | None = None) -> int:
     ) as client:
         if args.command == "get":
             return download(client, args.md5, args.output_dir, env, isbn=args.isbn, ext=args.ext)
-        if args.limit < 1:
-            parser.error("--limit doit être supérieur à zéro.")
         if args.query is None:
             args.query = input("Quel livre cherches-tu ? ").strip()
             if not args.query:
@@ -81,6 +88,20 @@ def search(client, args, env):
     )
     formats = {part.strip().lower() for part in args.ext.split(",")} if args.ext else set()
     records = [book for book in books if MD5.fullmatch(book.md5) and (not formats or book.format in formats)][:args.limit]
+    if args.json:
+        print(json.dumps([
+            {
+                "title": record.title,
+                "author": record.author,
+                "language": record.language,
+                "format": record.format,
+                "size": record.size,
+                "md5": record.md5,
+            }
+            for record in records
+        ]))
+        return 0
+
     if not records:
         print("Aucun résultat avec un MD5 dans Anna’s Archive.", file=sys.stderr)
         return 1
