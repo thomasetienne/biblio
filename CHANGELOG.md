@@ -1,5 +1,10 @@
 # Historique
 
+## 0.3.1 — 2026-12-06
+
+- Reconnaît les ISBN-10 terminés par un `x` minuscule dans les notices et les associe à leur ISBN-13 pour le repli.
+- Écarte les copies dont la notice indique plusieurs ISBN distincts lors d’un repli par édition.
+
 ## 0.3.0 — 2026-12-06
 
 - Ajoute `biblio search --json` pour utiliser les résultats dans des scripts sans invite interactive.

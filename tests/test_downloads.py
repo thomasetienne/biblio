@@ -74,6 +74,31 @@ class DownloadTests(unittest.TestCase):
                 self.download()
         self.assertEqual(self.attempted(), [ORIGINAL])
 
+    def test_lowercase_isbn10_check_digit_retries_the_equivalent_isbn13(self):
+        original_page = SimpleNamespace(
+            text='<a class="js-md5-codes-tabs-tab">ISBN-10 <span>0-8044-2957-x</span></a>',
+            url=f"https://example.test/md5/{ORIGINAL}",
+        )
+        isbn13 = "9780804429573"
+        self.record.side_effect = [original_page, page(isbn13)]
+        self.client.search.return_value = [book(AVAILABLE)]
+        self.fetch.side_effect = [1, 0]
+
+        self.assertEqual(self.download(selected_format="epub"), 0)
+        self.client.search.assert_called_once_with(isbn13, ext="epub")
+        self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
+
+    def test_candidate_with_multiple_distinct_isbns_skips_to_unambiguous_copy(self):
+        self.record.side_effect = [page(ISBN), page(ISBN, OTHER_ISBN), page(ISBN)]
+        self.client.search.return_value = [book(WRONG_ISBN), book(AVAILABLE)]
+        self.fetch.side_effect = [1, 0]
+
+        self.assertEqual(self.download(selected_format="epub"), 0)
+        self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
+        self.assertEqual(self.record.call_args_list, [
+            call(self.client, ORIGINAL), call(self.client, WRONG_ISBN), call(self.client, AVAILABLE),
+        ])
+
     def test_explicit_format_works_without_a_readable_original_notice(self):
         self.record.side_effect = [httpx.ConnectError("offline"), page(ISBN)]
         self.client.search.return_value = [book(WRONG_FORMAT, "azw3"), book(AVAILABLE)]

@@ -7,7 +7,7 @@ from anna.client import Client
 from bs4 import BeautifulSoup
 
 MD5 = re.compile(r"[0-9a-f]{32}", re.IGNORECASE | re.ASCII)
-ISBN_TAB = re.compile(r"ISBN-(?:10|13)\s+([0-9X -]+)")
+ISBN_TAB = re.compile(r"ISBN-(?:10|13)\s+([0-9Xx -]+)")
 
 
 def canonical_isbn(value: str) -> str | None:

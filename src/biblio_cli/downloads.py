@@ -83,7 +83,9 @@ def download(
         except (AnnaError, httpx.HTTPError, RuntimeError) as error:
             print(f"ISBN non vérifiable pour {candidate} ({error})", file=sys.stderr)
             continue
-        if isbn not in identifiers:
+        if identifiers != {isbn}:
+            if isbn in identifiers:
+                print(f"La notice {candidate} indique plusieurs ISBN distincts. Copie ignorée.", file=sys.stderr)
             continue
         print(f"Essai d’une copie au même ISBN · {book.title} ({candidate})", file=sys.stderr)
         status = fetch_copy(candidate, directory, env)
@@ -91,4 +93,4 @@ def download(
             return status
 
     format_note = f" au format {', '.join(sorted(formats))}" if formats else ""
-    raise RuntimeError(f"Aucune copie accessible{format_note} pour l’ISBN {isbn} via les sources sans compte.")
+    raise RuntimeError(f"Aucune copie vérifiée et accessible{format_note} pour l’ISBN {isbn} via les sources sans compte.")

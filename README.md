@@ -9,7 +9,7 @@
 With [uv](https://docs.astral.sh/uv/) installed, try a public-domain title without installing a permanent command.
 
 ```bash
-uvx --python 3.11 --from https://github.com/thomasetienne/biblio/releases/download/v0.3.0/biblio_cli-0.3.0-py3-none-any.whl biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+uvx --python 3.11 --from https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
 ```
 
 The command lists candidates and their checksums. Look for Jane Austen’s original among the results. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
@@ -19,7 +19,7 @@ The command lists candidates and their checksums. Look for Jane Austen’s origi
 Install Biblio to keep the command on your PATH.
 
 ```bash
-uv tool install https://github.com/thomasetienne/biblio/releases/download/v0.3.0/biblio_cli-0.3.0-py3-none-any.whl
+uv tool install https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl
 biblio search
 ```
 
@@ -44,7 +44,7 @@ biblio search "Pride and Prejudice Jane Austen" --ext epub --json | jq -r '.[].m
 
 ## What happens when a source fails?
 
-Biblio tries other files whose catalogue records declare the same ISBN. It keeps the selected format when known and asks for `--isbn` when the original record lists several identifiers. If the record lists none, search again by title and author to choose another copy. A file is published only after verification, and collisions get a new suffix. [See the design and trade-offs](docs/design.md).
+Biblio tries other files whose catalogue records identify the same ISBN. It skips records with distinct ISBNs for multiple editions. It keeps the selected format when known and asks for `--isbn` when the original record lists several identifiers. If the record lists none, search again by title and author to choose another copy. A file is published only after verification, and collisions get a new suffix. [See the design and trade-offs](docs/design.md).
 
 Search requires a live connection. The catalogue can list files that are unavailable from LibGen or IPFS. Publishing a file requires a destination with hard-link support, such as APFS or ext4.
 
