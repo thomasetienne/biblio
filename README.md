@@ -32,6 +32,8 @@ biblio search "Jane Austen" --ext epub --download
 biblio get MD5 --isbn ISBN --ext epub
 ```
 
+See the tested workflows for importing a downloaded EPUB into Calibre or Bookery and opening it in Bookokrat. [EPUB workflows](https://github.com/thomasetienne/biblio/discussions/2)
+
 ## Use search in scripts
 
 ```bash

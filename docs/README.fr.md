@@ -29,6 +29,8 @@ biblio search "titre du livre" --ext epub --download
 biblio get MD5 --isbn ISBN --ext epub
 ```
 
+Les exemples testés montrent comment importer un EPUB téléchargé dans Calibre ou Bookery et l’ouvrir dans Bookokrat. [Parcours EPUB en anglais](https://github.com/thomasetienne/biblio/discussions/2)
+
 Pour utiliser la recherche dans un script, passe une requête et `--json`.
 
 ```bash
