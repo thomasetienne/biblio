@@ -1,5 +1,11 @@
 # Historique
 
+## 0.4.0 — 2026-12-07
+
+- Essaie les serveurs HTTP publics d’Anna’s Archive après LibGen et IPFS, avec des tentatives et une attente bornées.
+- Conserve l’ISBN et le format lors d’un changement de copie, puis contrôle le MD5 avant de publier le fichier.
+- Reproduit hors ligne le cas Sennett, où seul un autre serveur de la bonne édition fournit le fichier attendu.
+
 ## 0.3.1 — 2026-12-06
 
 - Reconnaît les ISBN-10 terminés par un `x` minuscule dans les notices et les associe à leur ISBN-13 pour le repli.

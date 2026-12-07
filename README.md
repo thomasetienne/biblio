@@ -9,7 +9,7 @@
 With [uv](https://docs.astral.sh/uv/) installed, try a verified download of Jane Austen’s *Pride and Prejudice*. This command uses the catalogue checksum for the [Project Gutenberg edition](https://www.gutenberg.org/ebooks/1342).
 
 ```bash
-wheel='https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1'
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1'
 demo_dir="$(mktemp -d)"
 uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
 ```
@@ -27,7 +27,7 @@ The live results can include annotations and adaptations. [Share what worked or 
 Install Biblio to keep the command on your PATH.
 
 ```bash
-uv tool install "https://github.com/thomasetienne/biblio/releases/download/v0.3.1/biblio_cli-0.3.1-py3-none-any.whl?download=1"
+uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1"
 biblio search
 ```
 
@@ -52,9 +52,9 @@ biblio search "Pride and Prejudice Jane Austen" --ext epub --json | jq -r '.[].m
 
 ## What happens when a source fails?
 
-Biblio tries other files whose catalogue records identify the same ISBN. It skips records with distinct ISBNs for multiple editions. It keeps the selected format when known and asks for `--isbn` when the original record lists several identifiers. If the record lists none, search again by title and author to choose another copy. A file is published only after verification, and collisions get a new suffix. [See the design and trade-offs](docs/design.md).
+Biblio tries LibGen and IPFS, then the public HTTP servers listed on Anna’s Archive. A server may have a countdown. Biblio verifies the ISBN before substituting a copy and keeps the selected format when known. Use `--isbn` to specify the edition when the original record is ambiguous or has no ISBN. Biblio verifies files before saving them and adds a suffix if a name is taken. [See the design and trade-offs](docs/design.md).
 
-Search requires a live connection. The catalogue can list files that are unavailable from LibGen or IPFS. Publishing a file requires a destination with hard-link support, such as APFS or ext4.
+Search requires a live connection. Availability depends on the active sources and public access limits. Publishing a file requires a destination with hard-link support, such as APFS or ext4.
 
 ## Build and test
 

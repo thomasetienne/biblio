@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     find.add_argument("--isbn", type=isbn_value, help="ISBN de l’édition pour le repli")
     find.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
 
-    get = subcommands.add_parser("get", help="Télécharger le MD5 sélectionné via LibGen ou IPFS")
+    get = subcommands.add_parser("get", help="Télécharger la copie choisie et essayer les sources sans compte")
     get.add_argument("md5", type=md5_value, metavar="MD5")
     get.add_argument("--isbn", type=isbn_value, help="ISBN de l’édition pour le repli")
     get.add_argument("--ext", help="Format à respecter lors du repli")
