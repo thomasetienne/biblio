@@ -1,6 +1,8 @@
 """Téléchargement de la copie choisie et repli par édition."""
 
+from dataclasses import dataclass
 from itertools import islice, zip_longest
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,13 +22,34 @@ from .catalogue import MD5, record_isbns, record_page
 HTTP_ATTEMPTS = 12
 HTTP_WAIT_PER_SOURCE = 95
 HTTP_WAIT_BUDGET = 300
+DOWNLOADS = Path.home() / "Downloads"
 
 
-def fetch_copy(md5: str, directory: Path, env: dict[str, str]) -> int:
+@dataclass(frozen=True)
+class DownloadResult:
+    status: int
+    path: Path | None = None
+    md5: str | None = None
+
+
+def anonymous_environment() -> dict[str, str]:
+    env = os.environ.copy()
+    env.pop("ANNA_COOKIES", None)
+    env.pop("AA_KEY", None)
+    return env
+
+
+def fetch_copy(md5: str, directory: Path, env: dict[str, str]) -> DownloadResult:
     result = subprocess.run(
-        [sys.executable, "-m", "biblio_cli._vendor.folio", "get", md5, "-o", str(directory)], env=env
+        [sys.executable, "-m", "biblio_cli._vendor.folio", "get", md5, "-o", str(directory)],
+        env=env, stdout=subprocess.PIPE, text=True,
     )
-    return result.returncode
+    if result.returncode != 0:
+        return DownloadResult(result.returncode)
+    path = result.stdout.rstrip("\n")
+    if not path:
+        raise RuntimeError("Le téléchargement terminé n’a renvoyé aucun chemin.")
+    return DownloadResult(0, Path(path), md5)
 
 
 def public_http_sources(client: Client, md5: str, page: httpx.Response) -> list[str]:
@@ -50,7 +73,7 @@ def public_http_sources(client: Client, md5: str, page: httpx.Response) -> list[
 
 def fetch_public_http(
     client: Client, directory: Path, records: list[tuple[str, httpx.Response, str]],
-) -> bool:
+) -> DownloadResult | None:
     # Alterne les copies pour éviter qu’un fichier bloque les autres derrière ses files d’attente.
     sources = [
         [(md5, url, format_) for url in public_http_sources(client, md5, page)]
@@ -78,24 +101,24 @@ def fetch_public_http(
             name = downloaded.name
             if format_ and not downloaded.suffix:
                 name = f"{name}.{format_}"
-            print(publish_download(downloaded, directory, safe_name(name, md5), md5))
-            return True
-    return False
+            path = publish_download(downloaded, directory, safe_name(name, md5), md5)
+            return DownloadResult(0, Path(path), md5)
+    return None
 
 
 def download(
     client: Client, md5: str, directory: Path, env: dict[str, str], *,
     isbn: str | None = None, ext: str | None = None, selected_format: str = "",
-) -> int:
+) -> DownloadResult:
     """Essaie le MD5 choisi avant les copies vérifiées de la même édition."""
     directory = directory.expanduser().resolve()
     if not directory.is_dir():
         raise RuntimeError(f"Dossier de destination introuvable ({directory}).")
 
-    status = fetch_copy(md5, directory, env)
+    result = fetch_copy(md5, directory, env)
     # Folio renvoie 1 quand ses sources sont épuisées. Les autres codes arrêtent le repli.
-    if status != 1:
-        return status
+    if result.status != 1:
+        return result
 
     try:
         original_page = record_page(client, md5)
@@ -127,8 +150,8 @@ def download(
 
     if isbn is None:
         if len(original_isbns) != 1:
-            if fetch_public_http(client, directory, http_records):
-                return 0
+            if result := fetch_public_http(client, directory, http_records):
+                return result
             if original_isbns:
                 detail = ", ".join(sorted(original_isbns))
                 raise RuntimeError(f"Édition ambiguë sur la notice ({detail}). Précise l’ISBN avec --isbn.")
@@ -164,13 +187,13 @@ def download(
                 print(f"La notice {candidate} indique plusieurs ISBN distincts. Copie ignorée.", file=sys.stderr)
             continue
         print(f"Essai d’une copie au même ISBN · {book.title} ({candidate})", file=sys.stderr)
-        status = fetch_copy(candidate, directory, env)
-        if status != 1:
-            return status
+        result = fetch_copy(candidate, directory, env)
+        if result.status != 1:
+            return result
         http_records.append((candidate, candidate_page, book.format))
 
-    if fetch_public_http(client, directory, http_records):
-        return 0
+    if result := fetch_public_http(client, directory, http_records):
+        return result
 
     format_note = f" au format {', '.join(sorted(formats))}" if formats else ""
     raise RuntimeError(f"Aucune copie vérifiée et accessible{format_note} pour l’ISBN {isbn} via les sources sans compte.")

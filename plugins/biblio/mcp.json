@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "biblio": {
+      "type": "streamable-http",
+      "url": "https://biblio.example.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://biblio.example.com/authorize",
+            "tokenUrl": "https://biblio.example.com/token",
+            "registrationUrl": "https://biblio.example.com/register",
+            "authorizationServerBase": "https://biblio.example.com",
+            "resource": "https://biblio.example.com/mcp",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": ["biblio:use"]
+          }
+        }
+      }
+    }
+  }
+}

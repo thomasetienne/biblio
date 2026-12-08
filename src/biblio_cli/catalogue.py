@@ -1,13 +1,43 @@
 """Identifiants bibliographiques et données publiques d’Anna’s Archive."""
 
+import os
 import re
 
 import httpx
-from anna.client import Client
+from anna.client import Client, DEFAULT_BASE_URL, DEFAULT_USER_AGENT
+from anna.parsing import Book
 from bs4 import BeautifulSoup
 
 MD5 = re.compile(r"[0-9a-f]{32}", re.IGNORECASE | re.ASCII)
 ISBN_TAB = re.compile(r"ISBN-(?:10|13)\s+([0-9Xx -]+)")
+
+
+def catalogue_client() -> Client:
+    return Client(
+        base_url=os.environ.get("ANNA_BASE_URL") or DEFAULT_BASE_URL,
+        user_agent=os.environ.get("ANNA_USER_AGENT") or DEFAULT_USER_AGENT,
+        timeout=20,
+    )
+
+
+def find_books(
+    client: Client, query: str, *, lang: str | None = None, ext: str | None = None,
+    sort: str = "", limit: int = 10,
+) -> list[Book]:
+    books = client.search(query, lang=lang, ext=ext, sort=sort, page=1)
+    formats = {part.strip().lower() for part in ext.split(",")} if ext else set()
+    return [book for book in books if MD5.fullmatch(book.md5) and (not formats or book.format in formats)][:limit]
+
+
+def book_details(book: Book) -> dict[str, str]:
+    return {
+        "title": book.title,
+        "author": book.author,
+        "language": book.language,
+        "format": book.format,
+        "size": book.size,
+        "md5": book.md5,
+    }
 
 
 def canonical_isbn(value: str) -> str | None:

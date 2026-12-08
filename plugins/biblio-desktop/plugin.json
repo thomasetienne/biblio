@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "biblio-desktop",
+  "version": "0.7.0",
+  "description": "Search and retrieve ebooks in desktop chats using Biblio MCP.",
+  "author": {"name": "Thomas Etienne", "url": "https://github.com/thomasetienne"},
+  "repository": "https://github.com/thomasetienne/biblio",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Biblio Desktop",
+        "shortDescription": "Recherche et lecture EPUB",
+        "longDescription": "Cherche un livre depuis ton chat de bureau et récupère l’édition choisie avec Biblio.",
+        "developerName": "Thomas Etienne",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://github.com/thomasetienne/biblio",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png",
+        "defaultPrompt": "Cherche Orgueil et Préjugés de Jane Austen en EPUB."
+      }
+    }
+  }
+}

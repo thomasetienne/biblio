@@ -38,7 +38,7 @@ jobs:
           release_dir="$RUNNER_TEMP/verify-biblio"
           mkdir -p "$release_dir/published"
           gh release download --repo "$GITHUB_REPOSITORY" --dir "$release_dir/published" \
-            --pattern '*.whl' --pattern '*.tar.gz' --pattern SHA256SUMS -- "$RELEASE_TAG"
+            --pattern '*.whl' --pattern '*.tar.gz' --pattern '*.zip' --pattern SHA256SUMS -- "$RELEASE_TAG"
       - name: Rebuild the tag and compare packages
         run: |
           release_commit="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
@@ -47,5 +47,12 @@ jobs:
           mkdir -p "$release_dir/source"
           git archive "$release_commit" | tar -xf - -C "$release_dir/source"
           release_epoch="$(git show -s --format=%ct "$release_commit")"
-          (cd "$release_dir/source" && SOURCE_DATE_EPOCH="$release_epoch" uv build --python 3.12 --no-sources)
+          (
+            cd "$release_dir/source"
+            export SOURCE_DATE_EPOCH="$release_epoch"
+            uv build --python 3.12 --no-sources
+            if compgen -G "$release_dir/published/*.zip" >/dev/null; then
+              python3 scripts/package_plugins.py --wheel dist/*.whl --output-dir dist
+            fi
+          )
           python3 scripts/verify_release.py "$release_dir/published" "$release_dir/source/dist"

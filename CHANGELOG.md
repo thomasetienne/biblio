@@ -1,5 +1,27 @@
 # Historique
 
+## 0.7.0 — 2026-12-08
+
+- Permet de connecter le serveur MCP HTTP à ChatGPT par OAuth, avec autorisation privée et stockage persistant des accès.
+- Ajoute une connexion Google via Firebase Authentication pour le compte propriétaire et distingue une demande expirée d’une autorisation déjà envoyée.
+- Accepte le jeton existant des clients de bureau sur le même serveur.
+- Livre le plugin Desktop, son catalogue Codex et un modèle de plugin MCP à configurer avec son propre serveur.
+
+## 0.6.1 (en développement)
+
+- Ajoute une connexion STDIO vers un serveur MCP HTTP qui lit le jeton depuis un fichier privé.
+- Retire les URL de recherche des logs au niveau INFO sur le serveur MCP.
+
+## 0.6.0 (en développement)
+
+- Ajoute des téléchargements en arrière-plan pour un serveur MCP HTTP privé.
+- Fournit un lien temporaire et expose les petits fichiers en tant que ressources binaires MCP.
+
+## 0.5.0 (en développement)
+
+- Ajoute `biblio-mcp` pour chercher et télécharger dans un client MCP local.
+- Ajoute un mode HTTP de recherche et un conteneur pour le déployer.
+
 ## 0.4.0 — 2026-12-07
 
 - Essaie les serveurs HTTP publics d’Anna’s Archive après LibGen et IPFS, avec des tentatives et une attente bornées.

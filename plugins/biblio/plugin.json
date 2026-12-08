@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "biblio",
+  "version": "0.7.0",
+  "description": "Search for books and retrieve verified files through a self-hosted Biblio MCP server.",
+  "author": {
+    "name": "Thomas Etienne",
+    "url": "https://github.com/thomasetienne"
+  },
+  "repository": "https://github.com/thomasetienne/biblio",
+  "license": "MIT",
+  "keywords": ["books", "epub", "isbn"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Biblio",
+        "shortDescription": "Recherche et lecture EPUB",
+        "longDescription": "Cherche un livre par titre, auteur ou ISBN. Choisis l’édition et récupère un EPUB vérifié avec ton serveur Biblio.",
+        "developerName": "Thomas Etienne",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://github.com/thomasetienne/biblio",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png",
+        "defaultPrompt": [
+          "Cherche Orgueil et Préjugés de Jane Austen en EPUB.",
+          "Trouve Ce que sait la main de Richard Sennett en EPUB français."
+        ]
+      }
+    }
+  }
+}

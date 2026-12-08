@@ -1,0 +1,13 @@
+<form id="approve" method="post">
+    <label for="secret">Code privé Biblio</label>
+    <input id="secret" name="secret" type="password" maxlength="128" required
+           autocomplete="off" spellcheck="false" aria-describedby="hint$error_reference"$invalid>
+    $error
+    <p id="hint" class="hint">Après autorisation, tu reviendras dans ChatGPT.</p>
+</form>
+<div class="actions">
+    <button class="primary" type="submit" form="approve">Autoriser l’accès <span aria-hidden="true">↗</span></button>
+    <form method="post">
+        <button class="secondary" type="submit" name="decision" value="cancel">Annuler</button>
+    </form>
+</div>

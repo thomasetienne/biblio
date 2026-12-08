@@ -3,19 +3,16 @@
 import argparse
 from importlib.metadata import version
 import json
-import os
 from pathlib import Path
 import re
 import sys
 
 import httpx
-from anna.client import Client, DEFAULT_BASE_URL, DEFAULT_USER_AGENT
 from anna.errors import AnnaError
 
-from .catalogue import MD5, canonical_isbn
-from .downloads import download
+from .catalogue import MD5, book_details, canonical_isbn, catalogue_client, find_books
+from .downloads import DOWNLOADS, DownloadResult, anonymous_environment, download
 
-DOWNLOADS = Path.home() / "Downloads"
 SORTS = ("relevance", "newest", "oldest", "largest", "smallest", "newest_added", "oldest_added")
 
 
@@ -62,18 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.json and not (args.query and args.query.strip()):
             parser.error("--json nécessite un titre, un auteur ou un ISBN en argument.")
 
-    env = os.environ.copy()
-    # Évite de réutiliser les identifiants d’autres clients installés sur la machine.
-    env.pop("ANNA_COOKIES", None)
-    env.pop("AA_KEY", None)
-
-    with Client(
-        base_url=os.environ.get("ANNA_BASE_URL") or DEFAULT_BASE_URL,
-        user_agent=os.environ.get("ANNA_USER_AGENT") or DEFAULT_USER_AGENT,
-        timeout=20,
-    ) as client:
+    env = anonymous_environment()
+    with catalogue_client() as client:
         if args.command == "get":
-            return download(client, args.md5, args.output_dir, env, isbn=args.isbn, ext=args.ext)
+            return report_download(download(client, args.md5, args.output_dir, env, isbn=args.isbn, ext=args.ext))
         if args.query is None:
             args.query = input("Quel livre cherches-tu ? ").strip()
             if not args.query:
@@ -83,23 +72,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def search(client, args, env):
-    books = client.search(
-        args.query, lang=args.lang, ext=args.ext, sort="" if args.sort == "relevance" else args.sort, page=1
+    records = find_books(
+        client, args.query, lang=args.lang, ext=args.ext,
+        sort="" if args.sort == "relevance" else args.sort, limit=args.limit,
     )
-    formats = {part.strip().lower() for part in args.ext.split(",")} if args.ext else set()
-    records = [book for book in books if MD5.fullmatch(book.md5) and (not formats or book.format in formats)][:args.limit]
     if args.json:
-        print(json.dumps([
-            {
-                "title": record.title,
-                "author": record.author,
-                "language": record.language,
-                "format": record.format,
-                "size": record.size,
-                "md5": record.md5,
-            }
-            for record in records
-        ]))
+        print(json.dumps([book_details(record) for record in records]))
         return 0
 
     if not records:
@@ -116,11 +94,17 @@ def search(client, args, env):
             if not re.fullmatch(r"[0-9]{1,6}", choice) or not 1 <= int(choice) <= len(records):
                 raise RuntimeError("Choisis un numéro affiché dans la liste.")
             record = records[int(choice) - 1]
-            return download(
+            return report_download(download(
                 client, record.md5.lower(), args.output_dir, env,
                 isbn=args.isbn or canonical_isbn(args.query), ext=args.ext, selected_format=record.format,
-            )
+            ))
     return 0
+
+
+def report_download(result: DownloadResult) -> int:
+    if result.path is not None:
+        print(result.path)
+    return result.status
 
 
 def entrypoint():

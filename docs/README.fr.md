@@ -9,7 +9,7 @@ Cherche des livres dans Anna’s Archive depuis le terminal. Biblio essaie LibGe
 Avec [uv](https://docs.astral.sh/uv/), essaie un téléchargement vérifié d’*Orgueil et Préjugés* de Jane Austen. Cette commande utilise l’empreinte de l’[édition du Projet Gutenberg](https://www.gutenberg.org/ebooks/1342).
 
 ```bash
-wheel='https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1'
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1'
 demo_dir="$(mktemp -d)"
 uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
 ```
@@ -25,7 +25,7 @@ Les résultats peuvent inclure des éditions annotées et des adaptations. [Part
 Pour garder la commande, installe le paquet publié. Biblio nécessite Python 3.11 ou une version plus récente.
 
 ```bash
-uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1"
+uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1"
 biblio search
 ```
 
@@ -51,11 +51,15 @@ Biblio essaie d’abord LibGen et IPFS. Si ces sources échouent, il essaie les 
 
 Chaque transfert utilise un fichier temporaire privé dans le dossier de destination. Après vérification, Biblio publie le fichier par lien physique atomique et choisit un suffixe en cas de collision. Le dossier doit être sur un système de fichiers qui prend en charge les liens physiques, comme APFS ou ext4.
 
+## Utiliser Biblio dans Codex
+
+L’option `mcp` ajoute la commande `biblio-mcp`. Le catalogue Codex de la release permet d’installer le plugin local. Pour un serveur distant, déploie le conteneur Docker et configure un jeton privé ou OAuth avec Google via Firebase Authentication. [Paquets des plugins](plugins.md) · [Installation et déploiement](mcp.md)
+
 ## Développement
 
 ```bash
-uv sync --locked
-uv run --locked python -m unittest discover -s tests -v
+uv sync --locked --extra mcp
+uv run --locked --extra mcp python -m unittest discover -s tests -v
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --no-sources
 ```
 

@@ -13,11 +13,11 @@ from biblio_cli import cli
 class CliTests(unittest.TestCase):
     def test_bare_search_prompts_and_downloads_anonymously(self):
         md5 = "1" * 32
-        client = self.enterContext(patch.object(cli, "Client")).return_value.__enter__.return_value
+        client = self.enterContext(patch.object(cli, "catalogue_client")).return_value.__enter__.return_value
         client.search.return_value = [
             SimpleNamespace(md5=md5, title="Test book", author="Author", language="en", format="epub", size="1 MB")
         ]
-        download = self.enterContext(patch.object(cli, "download", return_value=0))
+        download = self.enterContext(patch.object(cli, "download", return_value=cli.DownloadResult(0)))
         self.enterContext(patch("builtins.input", side_effect=["Test book", "1"]))
         self.enterContext(patch("sys.stdout", new_callable=StringIO))
         self.enterContext(patch.dict("os.environ", {"AA_KEY": "unused", "ANNA_COOKIES": "unused"}))
@@ -34,7 +34,7 @@ class CliTests(unittest.TestCase):
             "title": "Germinal", "author": "Émile Zola", "language": "fr",
             "format": "epub", "size": "1 MB", "md5": "1" * 32,
         }
-        client = self.enterContext(patch.object(cli, "Client")).return_value.__enter__.return_value
+        client = self.enterContext(patch.object(cli, "catalogue_client")).return_value.__enter__.return_value
         client.search.return_value = [
             SimpleNamespace(**(expected | {"md5": "invalid"})),
             SimpleNamespace(**(expected | {"format": "pdf"})),
@@ -51,7 +51,7 @@ class CliTests(unittest.TestCase):
         prompt.assert_not_called()
 
     def test_json_search_returns_an_empty_array_for_no_matches(self):
-        client = self.enterContext(patch.object(cli, "Client")).return_value.__enter__.return_value
+        client = self.enterContext(patch.object(cli, "catalogue_client")).return_value.__enter__.return_value
         client.search.return_value = []
         stdout = self.enterContext(patch("sys.stdout", new_callable=StringIO))
         stderr = self.enterContext(patch("sys.stderr", new_callable=StringIO))
@@ -61,7 +61,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(stderr.getvalue(), "")
 
     def test_json_search_rejects_missing_query_and_download(self):
-        client = self.enterContext(patch.object(cli, "Client"))
+        client = self.enterContext(patch.object(cli, "catalogue_client"))
         prompt = self.enterContext(patch("builtins.input"))
         self.enterContext(patch("sys.stderr", new_callable=StringIO))
         for args in (["--json"], [" ", "--json"], ["Title", "--json", "--download"]):
@@ -73,7 +73,7 @@ class CliTests(unittest.TestCase):
         prompt.assert_not_called()
 
     def test_json_search_reports_network_errors_only_on_stderr(self):
-        client = self.enterContext(patch.object(cli, "Client")).return_value.__enter__.return_value
+        client = self.enterContext(patch.object(cli, "catalogue_client")).return_value.__enter__.return_value
         client.search.side_effect = httpx.ConnectError("offline")
         self.enterContext(patch("sys.argv", ["biblio", "search", "Title", "--json"]))
         stdout = self.enterContext(patch("sys.stdout", new_callable=StringIO))
