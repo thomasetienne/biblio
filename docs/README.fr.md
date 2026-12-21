@@ -2,65 +2,41 @@
 
 [English](../README.md)
 
-Cherche des livres dans Anna’s Archive depuis le terminal. Biblio essaie LibGen, IPFS et les serveurs HTTP publics d’Anna’s Archive sans compte.
+Cherche des livres par titre, auteur ou ISBN dans Open Library, Project Gutenberg et DOAB. Le résultat indique la source, l’édition et l’état d’accès. Les fichiers EPUB et PDF ouverts sont contrôlés avant publication locale.
 
 ## Installation et usage
 
-Avec [uv](https://docs.astral.sh/uv/), essaie un téléchargement vérifié d’*Orgueil et Préjugés* de Jane Austen. Cette commande utilise l’empreinte de l’[édition du Projet Gutenberg](https://www.gutenberg.org/ebooks/1342).
+Avec [uv](https://docs.astral.sh/uv/), essaie le téléchargement de *The Psychology of Salesmanship* d’Atkinson.
 
 ```bash
-wheel='https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1'
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.8.0/biblio_cli-0.8.0-py3-none-any.whl'
 demo_dir="$(mktemp -d)"
-uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
+uvx --python 3.11 --from "$wheel" biblio get gutenberg:41510 --ext epub -o "$demo_dir"
+uv tool install --upgrade "$wheel"
+biblio search 'Consumer Behavior and Marketing' --source doab --details
+biblio search '9781941631799' --details
 ```
 
-Biblio essaie les miroirs disponibles et affiche le chemin de l’EPUB vérifié dans le dossier temporaire. Pour essayer la recherche dans le catalogue en direct, lance cette commande dans le même terminal.
+Les téléchargements vont dans `~/Downloads` par défaut. Utilise `-o DOSSIER` pour choisir un autre emplacement. La récupération exige l’identifiant `source_id` de la notice choisie. La commande `import` vérifie un EPUB ou PDF que tu as déjà acquis.
 
 ```bash
-uvx --python 3.11 --from "$wheel" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+biblio search 'Jane Austen' --source gutenberg --download
+biblio get gutenberg:1342 --ext epub
+biblio import ./mon-livre.pdf -o "$demo_dir"
 ```
 
-Les résultats peuvent inclure des éditions annotées et des adaptations. [Partage ton essai, en français ou en anglais](https://github.com/thomasetienne/biblio/discussions/2).
+`--json` conserve le tableau de résultats et ajoute la provenance, l’ISBN, les droits et l’accès. `--details` inclut les états des fournisseurs. Le champ `md5` des notices reste vide jusqu’au transfert. Un résultat vide accompagné d’une panne donne un code non nul et le diagnostic apparaît sur stderr. Les index officiels Gutenberg et DOAB sont mis en cache sept jours, les notices Open Library un jour. Une copie périmée peut servir à la découverte pendant une panne, avec un statut explicite. DOAB exige un catalogue à jour pour récupérer un fichier. `BIBLIO_CACHE_DIR` définit le dossier de cache. Les limites de débit sont signalées et un délai de reprise est conservé.
 
-Pour garder la commande, installe le paquet publié. Biblio nécessite Python 3.11 ou une version plus récente.
+Un identifiant MD5 historique requiert un ISBN exact pour chercher une édition ouverte unique. Les prêts et la lecture en ligne Open Library sont accessibles via leurs liens éditeurs. Les droits Gutenberg sont contrôlés avant le téléchargement, les liens DOAB proviennent du catalogue ouvert. Le texte intégral peut rester indisponible. Le format réel, la structure du fichier et le SHA-256 sont contrôlés. Le transfert s’effectue dans un fichier temporaire privé et la publication utilise un lien physique exclusif.
 
-```bash
-uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.4.0/biblio_cli-0.4.0-py3-none-any.whl?download=1"
-biblio search
-```
+## MCP et développement
 
-Depuis un clone du dépôt, tu peux aussi lancer `uv tool install .`. Les livres vont dans `~/Downloads` par défaut. Utilise `-o DOSSIER` pour choisir un autre emplacement.
+L’option `mcp` fournit `biblio-mcp`, les plugins desktop et le modèle HTTP. [Paquets des plugins](plugins.md) · [Installation MCP](mcp.md) · [Architecture](design.md)
 
 ```bash
-biblio search "titre du livre"
-biblio search "titre du livre" --ext epub --download
-biblio get MD5 --isbn ISBN --ext epub
-```
-
-Les exemples testés montrent comment importer un EPUB téléchargé dans Calibre ou Bookery et l’ouvrir dans Bookokrat. [Parcours EPUB en anglais](https://github.com/thomasetienne/biblio/discussions/2)
-
-Pour utiliser la recherche dans un script, passe une requête et `--json`.
-
-```bash
-biblio search "Pride and Prejudice Jane Austen" --ext epub --json | jq -r '.[].md5'
-```
-
-Le résultat est un tableau JSON, vide si aucun livre ne correspond. Les erreurs sont envoyées sur stderr et donnent un code de sortie non nul. Utilise `--download` dans une recherche distincte pour choisir un fichier.
-
-Biblio essaie d’abord LibGen et IPFS. Si ces sources échouent, il essaie les liens HTTP publics annoncés dans les fiches, dans la limite des tentatives et de l’attente côté serveur. Pour changer de copie, Biblio exige une notice avec le même ISBN et conserve le format connu. Si la fiche d’origine liste plusieurs ISBN ou n’en liste aucun, donne l’ISBN voulu avec `--isbn`. Le MD5 contrôle la correspondance avec le fichier du catalogue. La disponibilité des copies dépend des sources.
-
-Chaque transfert utilise un fichier temporaire privé dans le dossier de destination. Après vérification, Biblio publie le fichier par lien physique atomique et choisit un suffixe en cas de collision. Le dossier doit être sur un système de fichiers qui prend en charge les liens physiques, comme APFS ou ext4.
-
-## Développement
-
-```bash
-uv sync --locked
-uv run --locked python -m unittest discover -s tests -v
+uv sync --locked --extra mcp
+uv run --locked --extra mcp python -m unittest discover -s tests -v
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --no-sources
 ```
 
-Le code applicatif est dans `src/biblio_cli`. `catalogue.py` gère les ISBN, `downloads.py` gère les tentatives et `cli.py` gère l’interface. Les tests fonctionnent hors ligne. La CI vérifie aussi l’installation du wheel construit. Voir [CONTRIBUTING.md](../CONTRIBUTING.md).
-
-## Licence
-
-MIT. L’attribution et la révision du code Folio intégré sont dans [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+MIT. [Attributions](../THIRD_PARTY_NOTICES.md)

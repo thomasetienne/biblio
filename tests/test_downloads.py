@@ -9,6 +9,7 @@ import httpx
 from anna.client import Client
 
 from biblio_cli import downloads
+from biblio_cli.downloads import DownloadResult
 
 
 ISBN = "9781492180746"
@@ -35,19 +36,19 @@ class DownloadTests(unittest.TestCase):
         self.record = self.enterContext(patch.object(downloads, "record_page"))
 
     def download(self, **kwargs):
-        return downloads.download(self.client, ORIGINAL, self.directory, self.env, **kwargs)
+        return downloads.download(self.client, ORIGINAL, self.directory, self.env, **kwargs).status
 
     def attempted(self):
         return [args[0] for args, _ in self.fetch.call_args_list]
 
     def test_direct_success_skips_catalogue_fallback(self):
-        self.fetch.return_value = 0
+        self.fetch.return_value = DownloadResult(0)
         self.assertEqual(self.download(), 0)
         self.client.search.assert_not_called()
         self.record.assert_not_called()
 
     def test_interrupted_transfer_stops_fallback(self):
-        self.fetch.return_value = 130
+        self.fetch.return_value = DownloadResult(130)
         self.assertEqual(self.download(), 130)
         self.client.search.assert_not_called()
 
@@ -58,7 +59,7 @@ class DownloadTests(unittest.TestCase):
             book(ORIGINAL), book(WRONG_ISBN), book(WRONG_FORMAT, "azw3"),
             book(UNAVAILABLE), book(UNAVAILABLE), book(AVAILABLE),
         ]
-        self.fetch.side_effect = [1, 1, 0]
+        self.fetch.side_effect = [DownloadResult(status) for status in (1, 1, 0)]
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         self.assertEqual(self.attempted(), [ORIGINAL, UNAVAILABLE, AVAILABLE])
@@ -71,7 +72,7 @@ class DownloadTests(unittest.TestCase):
     def test_get_respects_the_format_read_from_the_original_notice(self):
         self.record.return_value = page(ISBN)
         self.client.search.return_value = [book(WRONG_FORMAT, "azw3")]
-        self.fetch.return_value = 1
+        self.fetch.return_value = DownloadResult(1)
         with patch.object(downloads, "parse_info", return_value=book(ORIGINAL)):
             with self.assertRaisesRegex(RuntimeError, "format epub"):
                 self.download()
@@ -85,7 +86,7 @@ class DownloadTests(unittest.TestCase):
         isbn13 = "9780804429573"
         self.record.side_effect = [original_page, page(isbn13)]
         self.client.search.return_value = [book(AVAILABLE)]
-        self.fetch.side_effect = [1, 0]
+        self.fetch.side_effect = [DownloadResult(status) for status in (1, 0)]
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         self.client.search.assert_called_once_with(isbn13, ext="epub")
@@ -94,7 +95,7 @@ class DownloadTests(unittest.TestCase):
     def test_candidate_with_multiple_distinct_isbns_skips_to_unambiguous_copy(self):
         self.record.side_effect = [page(ISBN), page(ISBN, OTHER_ISBN), page(ISBN)]
         self.client.search.return_value = [book(WRONG_ISBN), book(AVAILABLE)]
-        self.fetch.side_effect = [1, 0]
+        self.fetch.side_effect = [DownloadResult(status) for status in (1, 0)]
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
@@ -105,27 +106,27 @@ class DownloadTests(unittest.TestCase):
     def test_explicit_format_works_without_a_readable_original_notice(self):
         self.record.side_effect = [httpx.ConnectError("offline"), page(ISBN)]
         self.client.search.return_value = [book(WRONG_FORMAT, "azw3"), book(AVAILABLE)]
-        self.fetch.side_effect = [1, 0]
+        self.fetch.side_effect = [DownloadResult(status) for status in (1, 0)]
 
         self.assertEqual(self.download(isbn=ISBN, ext="epub"), 0)
         self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
 
     def test_missing_isbn_suggests_manually_selecting_another_copy(self):
-        self.fetch.return_value = 1
+        self.fetch.return_value = DownloadResult(1)
         self.record.return_value = page()
         with self.assertRaisesRegex(RuntimeError, "aucun ISBN.*biblio search"):
             self.download()
         self.client.search.assert_not_called()
 
     def test_ambiguous_isbn_lists_the_identifiers_and_requests_an_explicit_isbn(self):
-        self.fetch.return_value = 1
+        self.fetch.return_value = DownloadResult(1)
         self.record.return_value = page(ISBN, OTHER_ISBN)
         with self.assertRaisesRegex(RuntimeError, f"{OTHER_ISBN}, {ISBN}.*--isbn"):
             self.download()
         self.client.search.assert_not_called()
 
     def test_conflicting_explicit_isbn_is_rejected(self):
-        self.fetch.return_value = 1
+        self.fetch.return_value = DownloadResult(1)
         self.record.return_value = page(OTHER_ISBN)
         with self.assertRaisesRegex(RuntimeError, "ne correspond pas"):
             self.download(isbn=ISBN)
@@ -134,7 +135,7 @@ class DownloadTests(unittest.TestCase):
     def test_candidate_metadata_network_failure_skips_to_next_copy(self):
         self.record.side_effect = [page(ISBN), httpx.ReadTimeout("unavailable"), page(ISBN)]
         self.client.search.return_value = [book(UNAVAILABLE), book(AVAILABLE)]
-        self.fetch.side_effect = [1, 0]
+        self.fetch.side_effect = [DownloadResult(status) for status in (1, 0)]
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         self.assertEqual(self.attempted(), [ORIGINAL, AVAILABLE])
@@ -142,8 +143,8 @@ class DownloadTests(unittest.TestCase):
     def test_exact_md5_can_use_http_when_the_notice_has_no_isbn(self):
         original_page = page()
         self.record.return_value = original_page
-        self.fetch.return_value = 1
-        fetch_http = self.enterContext(patch.object(downloads, "fetch_public_http", return_value=True))
+        self.fetch.return_value = DownloadResult(1)
+        fetch_http = self.enterContext(patch.object(downloads, "fetch_public_http", return_value=DownloadResult(0)))
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         fetch_http.assert_called_once_with(self.client, self.directory, [(ORIGINAL, original_page, "epub")])
@@ -152,9 +153,9 @@ class DownloadTests(unittest.TestCase):
     def test_original_remains_eligible_when_the_isbn_search_fails(self):
         original_page = page(ISBN)
         self.record.return_value = original_page
-        self.fetch.return_value = 1
+        self.fetch.return_value = DownloadResult(1)
         self.client.search.side_effect = httpx.ConnectError("catalogue unavailable")
-        fetch_http = self.enterContext(patch.object(downloads, "fetch_public_http", return_value=True))
+        fetch_http = self.enterContext(patch.object(downloads, "fetch_public_http", return_value=DownloadResult(0)))
 
         self.assertEqual(self.download(selected_format="epub"), 0)
         fetch_http.assert_called_once_with(self.client, self.directory, [(ORIGINAL, original_page, "epub")])
@@ -198,9 +199,11 @@ class PublicHttpRegressionTests(unittest.TestCase):
         client = self.enterContext(Client(base_url="https://example.test", transport=httpx.MockTransport(respond)))
         candidates = [book(WRONG_ISBN), book(UNAVAILABLE), book(available)]
         search = self.enterContext(patch.object(client, "search", return_value=candidates))
-        fetch = self.enterContext(patch.object(downloads, "fetch_copy", return_value=1))
+        fetch = self.enterContext(patch.object(downloads, "fetch_copy", return_value=DownloadResult(1)))
 
-        self.assertEqual(downloads.download(client, ORIGINAL, directory, {}, isbn=isbn, ext="epub"), 0)
+        result = downloads.download(client, ORIGINAL, directory, {}, isbn=isbn, ext="epub")
+        self.assertEqual(result.status, 0)
+        self.assertEqual(result.md5, available)
         search.assert_called_once_with(isbn, ext="epub")
         self.assertEqual([args[0] for args, _ in fetch.call_args_list], [ORIGINAL, UNAVAILABLE, available])
         self.assertEqual(requests[4:], [
@@ -208,6 +211,7 @@ class PublicHttpRegressionTests(unittest.TestCase):
             for index in range(3) for md5 in (UNAVAILABLE, available)
         ] + [("example.test", "/file")])
         saved = directory / f"sennett ({available[:8]}).epub"
+        self.assertEqual(result.path, saved.resolve())
         self.assertEqual(saved.read_bytes(), body)
         self.assertEqual(existing.read_bytes(), b"existing file")
         self.assertEqual(set(directory.iterdir()), {existing, saved})

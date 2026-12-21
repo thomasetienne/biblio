@@ -1,0 +1,11 @@
+*
+!.dockerignore
+!Dockerfile
+!LICENSE
+!README.md
+!THIRD_PARTY_NOTICES.md
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+**/__pycache__/

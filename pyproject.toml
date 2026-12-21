@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "biblio-cli"
-version = "0.4.0"
-description = "Search Anna’s Archive and save verified ebooks from your terminal"
+version = "0.8.0"
+description = "Search bibliographic sources and save verified open ebooks"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -14,10 +14,15 @@ dependencies = [
     "annas-archive-cli==0.2.0rc5",
     "beautifulsoup4>=4.12,<5",
     "httpx>=0.27,<1",
+    "pypdf>=6.1,<7",
 ]
 
 [project.scripts]
 biblio = "biblio_cli.cli:entrypoint"
+biblio-mcp = "biblio_cli.mcp_server:entrypoint"
+
+[project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
 
 [project.urls]
 Repository = "https://github.com/thomasetienne/biblio"
@@ -26,3 +31,6 @@ Releases = "https://github.com/thomasetienne/biblio/releases"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+biblio_cli = ["oauth_ui/*.html", "oauth_ui/assets/*.css", "oauth_ui/assets/*.js", "oauth_ui/assets/*.webp"]

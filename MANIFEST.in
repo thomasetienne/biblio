@@ -1,3 +1,6 @@
 include CHANGELOG.md CONTRIBUTING.md uv.lock
 include .github/workflows/ci.yml
 include docs/README.fr.md docs/design.md docs/terminal-demo.png
+include Dockerfile .dockerignore docs/mcp.md docs/plugins.md
+include scripts/package_plugins.py scripts/verify_release.py
+recursive-include plugins *.json *.md *.png *.sh

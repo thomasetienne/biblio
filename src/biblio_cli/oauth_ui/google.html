@@ -1,0 +1,12 @@
+<form id="approve" method="post" data-firebase-project="$project" data-firebase-key="$key">
+    <input id="identity-token" type="hidden" name="firebase_id_token">
+    <p id="identity-error" class="error" role="alert">$error</p>
+    <p class="hint">Connecte-toi avec le compte Google autorisé pour Biblio.</p>
+</form>
+<div class="actions">
+    <button class="primary" type="button" id="google-login" disabled>Continuer avec Google <span aria-hidden="true">↗</span></button>
+    <form method="post">
+        <button class="secondary" type="submit" name="decision" value="cancel">Annuler</button>
+    </form>
+</div>
+<script type="module" src="/oauth/assets/firebase.js"></script>

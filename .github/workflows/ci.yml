@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 permissions:
@@ -27,16 +27,21 @@ jobs:
         with:
           version: '0.11.16'
       - name: Install locked dependencies
-        run: uv sync --locked --python '${{ matrix.python }}'
+        run: uv sync --locked --extra mcp --python '${{ matrix.python }}'
       - name: Run tests
         run: |
-          uv run --locked python -m unittest discover -s tests -v
-          uv run --locked python -m biblio_cli._vendor.folio selftest
-      - name: Build source and wheel distributions
-        run: SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --no-sources
+          uv run --locked --extra mcp python -m unittest discover -s tests -v
+          uv run --locked --extra mcp python -m biblio_cli._vendor.folio selftest
+      - name: Build Python and plugin packages
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          uv build --python 3.12 --no-sources
+          .venv/bin/python scripts/package_plugins.py --wheel dist/*.whl --output-dir dist
       - name: Install and check the built wheel
         run: |
           uv venv --python '${{ matrix.python }}' .ci-wheel
-          uv pip install --python .ci-wheel/bin/python dist/*.whl
+          wheel=$(realpath dist/*.whl)
+          uv pip install --python .ci-wheel/bin/python "${wheel}[mcp]"
           .ci-wheel/bin/biblio --version
           .ci-wheel/bin/biblio search --help
+          .ci-wheel/bin/biblio-mcp --help
