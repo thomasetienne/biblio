@@ -201,6 +201,46 @@ class FileTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             open_files.verify_file(path)
 
+    def test_epub_spine_requires_valid_xhtml(self):
+        path = self.root / "book.epub"
+        for content in (b"\x01\x02\x03\x04", b'<html xmlns="http://www.w3.org/1999/xhtml"><body>Book</body></html>'):
+            with ZipFile(path, "w") as archive:
+                archive.writestr("mimetype", "application/epub+zip")
+                archive.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+                archive.writestr("book.opf", '<package><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>')
+                archive.writestr("chapter.xhtml", content)
+            if content.startswith(b"<html"):
+                self.assertEqual(open_files.verify_file(path), "epub")
+            else:
+                with self.assertRaisesRegex(RuntimeError, "Invalid EPUB structure"):
+                    open_files.verify_file(path)
+
+    def test_gutenberg_uses_only_selected_item_rights_and_formats(self):
+        template = '''<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:pg="http://www.gutenberg.org/2009/pgterms/" xmlns:dc="http://purl.org/dc/terms/">
+          <pg:ebook rdf:about="ebooks/99991"><dc:rights>Public domain in the USA.</dc:rights>
+            <dc:hasFormat><pg:file rdf:about="https://www.gutenberg.org/ebooks/99991.epub3.images"/></dc:hasFormat>
+          </pg:ebook>
+          <pg:ebook rdf:about="ebooks/41510"><dc:rights>{rights}</dc:rights>
+            <dc:hasFormat><pg:file rdf:about="https://www.gutenberg.org/ebooks/{file_id}.epub3.images"/></dc:hasFormat>
+          </pg:ebook>
+        </rdf:RDF>'''
+        record = {"source_id": "gutenberg:41510"}
+        for rights, file_id, error in (
+            ("Copyrighted", "41510", "Public-domain permission"),
+            ("Public domain in the USA.", "99991", "no EPUB"),
+            ("Public domain in the USA.", "41510", None),
+        ):
+            payload = template.format(rights=rights, file_id=file_id).encode()
+            with (
+                httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=payload))) as client,
+                patch.object(open_files, "public_target", return_value=(httpx.URL("https://93.184.216.34"), "www.gutenberg.org")),
+            ):
+                if error:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        open_files.gutenberg_file(client, record)
+                else:
+                    self.assertEqual(open_files.gutenberg_file(client, record), "https://www.gutenberg.org/ebooks/41510.epub3.images")
+
     def test_legacy_md5_without_isbn_cannot_download(self):
         with self.assertRaisesRegex(RuntimeError, "Legacy MD5"):
             open_files.download_open(

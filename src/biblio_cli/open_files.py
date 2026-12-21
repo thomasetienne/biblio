@@ -36,6 +36,7 @@ FILE_LIMIT = 90 * 1024 * 1024
 EXPANDED_LIMIT = 512 * 1024 * 1024
 DC = "{http://purl.org/dc/terms/}"
 RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+PG = "{http://www.gutenberg.org/2009/pgterms/}"
 
 
 def verify_file(path, expected=None):
@@ -89,11 +90,14 @@ def verify_file(path, expected=None):
                     ):
                         raise RuntimeError("Invalid EPUB package document.")
                     manifest = {
-                        item.get("id"): item.get("href", "")
+                        item.get("id"): item
                         for item in package.findall(".//{*}manifest/{*}item")
                     }
                     for entry in package.findall(".//{*}spine/{*}itemref"):
-                        href = urlsplit(manifest.get(entry.get("idref"), ""))
+                        item = manifest.get(entry.get("idref"))
+                        if item is None:
+                            raise RuntimeError("EPUB spine item is missing from the manifest.")
+                        href = urlsplit(item.get("href", ""))
                         member_name = posixpath.normpath(
                             posixpath.join(posixpath.dirname(name), unquote(href.path))
                         )
@@ -108,6 +112,15 @@ def verify_file(path, expected=None):
                             raise RuntimeError(
                                 "EPUB spine refers to a missing or invalid document."
                             )
+                        media_type = item.get("media-type")
+                        expected_root = {
+                            "application/xhtml+xml": "{http://www.w3.org/1999/xhtml}html",
+                            "image/svg+xml": "{http://www.w3.org/2000/svg}svg",
+                        }.get(media_type)
+                        if expected_root:
+                            document = ElementTree.fromstring(archive.read(member_name))
+                            if document.tag != expected_root:
+                                raise RuntimeError("Invalid EPUB spine document type.")
         except (BadZipFile, KeyError, ElementTree.ParseError, OSError) as error:
             raise RuntimeError("Invalid EPUB structure.") from error
         format_ = "epub"
@@ -194,26 +207,30 @@ def gutenberg_file(client, record):
     except ElementTree.ParseError as error:
         raise RuntimeError("Gutenberg rights metadata invalid.") from error
     expected_item = "ebooks/" + identifier
-    if not any(
-        node.get(RDF + "about", "").rstrip("/").endswith(expected_item)
-        for node in root.findall(".//{*}ebook")
-    ):
+    item_uris = {expected_item, f"{GUTENBERG}/{expected_item}",
+                 f"http://www.gutenberg.org/{expected_item}"}
+    items = [
+        node for node in root.findall(PG + "ebook")
+        if node.get(RDF + "about", "").rstrip("/") in item_uris
+    ]
+    if len(items) != 1:
         raise RuntimeError("Gutenberg metadata does not identify the selected ebook.")
-    rights = root.find(".//" + DC + "rights")
+    item = items[0]
+    rights = item.findall(DC + "rights")
     if (
-        rights is None
-        or "public domain in the usa" not in (rights.text or "").casefold()
+        len(rights) != 1
+        or (rights[0].text or "").strip().rstrip(".").casefold() != "public domain in the usa"
     ):
         raise RuntimeError(
             "Public-domain permission is not established by the Gutenberg item metadata."
         )
     candidates = []
-    for node in root.findall(".//" + DC + "hasFormat/*"):
+    for node in item.findall(DC + "hasFormat/" + PG + "file"):
         url = node.get(RDF + "about", "")
         if (
             secure_url(url)
             and urlsplit(url).hostname in ("gutenberg.org", "www.gutenberg.org")
-            and re.search(r"\.epub(?:3)?\.(?:images|noimages)$", url)
+            and re.fullmatch(rf"/ebooks/{identifier}\.epub(?:3)?\.(?:images|noimages)", urlsplit(url).path)
         ):
             candidates.append(url)
     if not candidates:
