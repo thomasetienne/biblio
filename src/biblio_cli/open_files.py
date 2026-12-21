@@ -116,11 +116,13 @@ def verify_file(path, expected=None):
                         expected_root = {
                             "application/xhtml+xml": "{http://www.w3.org/1999/xhtml}html",
                             "image/svg+xml": "{http://www.w3.org/2000/svg}svg",
+                            "application/x-dtbook+xml": "{http://www.daisy.org/z3986/2005/dtbook/}dtbook",
                         }.get(media_type)
-                        if expected_root:
-                            document = ElementTree.fromstring(archive.read(member_name))
-                            if document.tag != expected_root:
-                                raise RuntimeError("Invalid EPUB spine document type.")
+                        if not expected_root:
+                            raise RuntimeError("EPUB spine media type cannot be verified.")
+                        document = ElementTree.fromstring(archive.read(member_name))
+                        if document.tag != expected_root:
+                            raise RuntimeError("Invalid EPUB spine document type.")
         except (BadZipFile, KeyError, ElementTree.ParseError, OSError) as error:
             raise RuntimeError("Invalid EPUB structure.") from error
         format_ = "epub"

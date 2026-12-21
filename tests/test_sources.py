@@ -203,17 +203,22 @@ class FileTests(unittest.TestCase):
 
     def test_epub_spine_requires_valid_xhtml(self):
         path = self.root / "book.epub"
-        for content in (b"\x01\x02\x03\x04", b'<html xmlns="http://www.w3.org/1999/xhtml"><body>Book</body></html>'):
+        for media_type, content, error in (
+            ('media-type="application/xhtml+xml"', b"\x01\x02\x03\x04", "Invalid EPUB structure"),
+            ("", b"\x01\x02\x03\x04", "media type cannot be verified"),
+            ('media-type="application/octet-stream"', b"\x01\x02\x03\x04", "media type cannot be verified"),
+            ('media-type="application/xhtml+xml"', b'<html xmlns="http://www.w3.org/1999/xhtml"><body>Book</body></html>', None),
+        ):
             with ZipFile(path, "w") as archive:
                 archive.writestr("mimetype", "application/epub+zip")
                 archive.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
-                archive.writestr("book.opf", '<package><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>')
+                archive.writestr("book.opf", f'<package><manifest><item id="chapter" href="chapter.xhtml" {media_type}/></manifest><spine><itemref idref="chapter"/></spine></package>')
                 archive.writestr("chapter.xhtml", content)
-            if content.startswith(b"<html"):
-                self.assertEqual(open_files.verify_file(path), "epub")
-            else:
-                with self.assertRaisesRegex(RuntimeError, "Invalid EPUB structure"):
+            if error:
+                with self.assertRaisesRegex(RuntimeError, error):
                     open_files.verify_file(path)
+            else:
+                self.assertEqual(open_files.verify_file(path), "epub")
 
     def test_gutenberg_uses_only_selected_item_rights_and_formats(self):
         template = '''<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:pg="http://www.gutenberg.org/2009/pgterms/" xmlns:dc="http://purl.org/dc/terms/">
