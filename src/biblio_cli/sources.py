@@ -51,6 +51,8 @@ def http_client():
     return httpx.Client(
         timeout=httpx.Timeout(20, connect=8),
         follow_redirects=True,
+        trust_env=False,
+        limits=httpx.Limits(max_keepalive_connections=0),
         headers={
             "User-Agent": os.environ.get(
                 "BIBLIO_USER_AGENT", "Biblio-CLI/0.8 (bibliographic research)"
@@ -567,7 +569,17 @@ def search_books(
                 records, state = local_search(
                     client, root, source, query, lang, formats, limit
                 )
-        except (SourceError, OSError, ValueError, KeyError, TypeError) as error:
+        except (
+            SourceError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            IndexError,
+            csv.Error,
+            httpx.HTTPError,
+        ) as error:
             states.append(
                 status(
                     source,
@@ -615,7 +627,8 @@ def search_books(
                 merged[merged.index(existing)] = record
     if sort in ("newest", "oldest", "newest_added", "oldest_added"):
         merged.sort(
-            key=lambda record: record["year"], reverse=sort.startswith("newest")
+            key=lambda record: str(record["year"] or ""),
+            reverse=sort.startswith("newest"),
         )
     else:
         merged.sort(
@@ -630,7 +643,11 @@ def resolve_local(client, root, source_id):
         raise RuntimeError(
             "Choose an open-download source_id from search; Open Library reading and loans use their own links."
         )
-    path, _ = catalogue(client, root, provider)
+    path, state = catalogue(client, root, provider)
+    if provider == "doab" and state["status"] != "ok":
+        raise RuntimeError(
+            "DOAB access evidence is stale. Refresh the catalogue before downloading."
+        )
     for row in read_rows(path, provider):
         if provider == "gutenberg" and row["Text#"] != identifier:
             continue
@@ -638,3 +655,22 @@ def resolve_local(client, root, source_id):
         if record and record["source_id"] == source_id:
             return record
     raise RuntimeError("Selected edition is absent from the source catalogue.")
+
+
+def unique_open_edition(client, root, isbn, ext):
+    formats = {value.strip() for value in ext.lower().split(",")} if ext else set()
+    records, state = local_search(client, root, "doab", isbn, None, formats, None)
+    if state["status"] != "ok":
+        raise RuntimeError(
+            "DOAB access evidence is stale. Refresh before retrieving an edition."
+        )
+    eligible = {
+        record["source_id"]
+        for record in records
+        if record["download_url"] and isbn in record["isbn"]
+    }
+    if len(eligible) != 1:
+        raise RuntimeError(
+            "No unique authorised download for this ISBN. Inspect the edition and access via search."
+        )
+    return eligible.pop()

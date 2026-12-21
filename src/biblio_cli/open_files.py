@@ -1,5 +1,6 @@
 """Retrieve files offered by the selected open source, or import user files."""
 
+from contextlib import contextmanager
 from hashlib import file_digest
 import ipaddress
 import posixpath
@@ -27,6 +28,7 @@ from .sources import (
     response_error,
     search_books,
     secure_url,
+    unique_open_edition,
 )
 
 
@@ -122,28 +124,34 @@ def verify_file(path, expected=None):
 
 def public_target(url):
     if not secure_url(url):
-        raise RuntimeError("Source file URL must use HTTPS.")
-    parsed = urlsplit(url)
-    if parsed.port not in (None, 443):
-        raise RuntimeError("Source URL uses an unexpected network port.")
+        raise RuntimeError("Source file URL must use HTTPS on port 443.")
+    hostname = httpx.URL(url).raw_host.decode("ascii")
     try:
-        addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+        addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
     except OSError as error:
         raise RuntimeError("Source host unavailable.") from error
-    if not addresses or any(
-        not ipaddress.ip_address(row[4][0]).is_global for row in addresses
-    ):
+    ips = {ipaddress.ip_address(row[4][0]) for row in addresses}
+    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
         raise RuntimeError(
             "Source URL does not resolve exclusively to public addresses."
         )
+    # Connect to the checked numeric address, retaining TLS verification of the original host.
+    address = min(ips, key=lambda ip: (ip.version, int(ip)))
+    return httpx.URL(url).copy_with(host=str(address)), hostname
 
 
-def fetch_public(client, url, target):
-    deadline = time.monotonic() + 120
+@contextmanager
+def public_response(client, url):
     for _ in range(6):
-        public_target(url)
+        target, hostname = public_target(url)
         try:
-            with client.stream("GET", url, follow_redirects=False) as response:
+            with client.stream(
+                "GET",
+                target,
+                follow_redirects=False,
+                headers={"Host": hostname, "Connection": "close"},
+                extensions={"sni_hostname": hostname},
+            ) as response:
                 if response.is_redirect:
                     location = response.headers.get("Location", "")
                     if not location:
@@ -151,15 +159,7 @@ def fetch_public(client, url, target):
                     url = urljoin(url, location)
                     continue
                 response.raise_for_status()
-                size = 0
-                with target.open("wb") as stream:
-                    for block in response.iter_bytes():
-                        size += len(block)
-                        if size > FILE_LIMIT or time.monotonic() > deadline:
-                            raise RuntimeError(
-                                "File exceeds the authorised transfer limits."
-                            )
-                        stream.write(block)
+                yield response
                 return
         except httpx.HTTPError as error:
             failure = response_error(error)
@@ -167,18 +167,38 @@ def fetch_public(client, url, target):
     raise RuntimeError("Too many redirects for the selected source.")
 
 
+def fetch_public(client, url, target):
+    deadline = time.monotonic() + 120
+    with public_response(client, url) as response, target.open("wb") as stream:
+        size = 0
+        for block in response.iter_bytes():
+            size += len(block)
+            if size > FILE_LIMIT or time.monotonic() > deadline:
+                raise RuntimeError("File exceeds the authorised transfer limits.")
+            stream.write(block)
+
+
 def gutenberg_file(client, record):
     identifier = record["source_id"].split(":")[1]
     path = f"{GUTENBERG}/cache/epub/{identifier}/pg{identifier}.rdf"
     try:
-        response = client.get(path)
-        response.raise_for_status()
-        root = ElementTree.fromstring(response.content)
-    except httpx.HTTPError as error:
-        failure = response_error(error)
-        raise RuntimeError(f"{failure.state}: {failure}") from error
+        with public_response(client, path) as response:
+            data = bytearray()
+            for block in response.iter_bytes():
+                data.extend(block)
+                if len(data) > 2 * 1024 * 1024:
+                    raise RuntimeError(
+                        "Gutenberg rights metadata exceeds the size limit."
+                    )
+        root = ElementTree.fromstring(data)
     except ElementTree.ParseError as error:
         raise RuntimeError("Gutenberg rights metadata invalid.") from error
+    expected_item = "ebooks/" + identifier
+    if not any(
+        node.get(RDF + "about", "").rstrip("/").endswith(expected_item)
+        for node in root.findall(".//{*}ebook")
+    ):
+        raise RuntimeError("Gutenberg metadata does not identify the selected ebook.")
     rights = root.find(".//" + DC + "rights")
     if (
         rights is None
@@ -247,17 +267,7 @@ def download_open(
             raise RuntimeError(
                 "Legacy MD5 is a checksum. Search for a source_id or provide the exact ISBN."
             )
-        outcome = search_books(isbn, ext=ext, client=client, cache=root)
-        eligible = [
-            record
-            for record in outcome["books"]
-            if record["download_url"] and isbn in record["isbn"]
-        ]
-        if len(eligible) != 1:
-            raise RuntimeError(
-                "No unique authorised download for this ISBN. Inspect the edition and access via search."
-            )
-        identifier = eligible[0]["source_id"]
+        identifier = unique_open_edition(client, root, isbn, ext)
     if identifier.startswith("openlibrary:"):
         edition_id = identifier.split(":", 1)[1]
         if not edition_id.endswith("M"):
