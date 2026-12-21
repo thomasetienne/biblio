@@ -8,14 +8,15 @@ from importlib.metadata import version
 import logging
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import httpx
-from anna.errors import AnnaError
 
-from .catalogue import book_details, canonical_isbn, catalogue_client, find_books
-from .downloads import DOWNLOADS, anonymous_environment, download
+from .catalogue import canonical_isbn
+from .downloads import DOWNLOADS
+from .open_files import download_open
+from .sources import search_books as catalogue_search
 from .remote_downloads import RESOURCE_LIMIT, RemoteDownloads
 
 
@@ -27,9 +28,9 @@ def create_server(download_directory: Path | None, remote: RemoteDownloads | Non
 
     # The upstream client can log the full search URL, including the query.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    instructions = "Search Anna’s Archive by title, author or ISBN. A result identifies a particular file by MD5."
+    instructions = "Search independent bibliographic catalogues by title, author or ISBN. A result identifies a source and its access status."
     if download_directory is not None or remote is not None:
-        instructions += " Download only when the user asks. Use the MD5 of the chosen result."
+        instructions += " Download only when the user asks. Use the source_id of an open ebook; online reading and loans use provider links."
     if remote is not None:
         instructions += " Downloads run in the background. Call download_status with the returned job ID."
     server = MCPServer(
@@ -43,65 +44,56 @@ def create_server(download_directory: Path | None, remote: RemoteDownloads | Non
         language: Annotated[str, Field(pattern=r"^[a-zA-Z]{2,3}$")] | None = None,
         format: Annotated[str, Field(pattern=r"^[a-zA-Z0-9]{1,12}$")] | None = None,
         limit: Annotated[int, Field(ge=1, le=20)] = 10,
-    ) -> dict[str, list[dict[str, str]]]:
+    ) -> dict[str, list[dict[str, Any]]]:
         """Find books by title, author or ISBN. Language and format accept values such as fr and epub."""
         query = query.strip()
         if not query:
             raise ToolError("Give a title, author or ISBN.")
 
-        def search():
-            with catalogue_client() as client:
-                books = find_books(
-                    client, query, lang=language.lower() if language else None,
-                    ext=format.lower() if format else None, limit=limit,
-                )
-            return {"books": [book_details(book) for book in books]}
-
         try:
-            result = await asyncio.to_thread(search)
+            result = await asyncio.to_thread(catalogue_search, query, lang=language.lower() if language else None,
+                                             ext=format.lower() if format else None, limit=limit)
             if remote is not None:
                 logging.getLogger("uvicorn.error").info("Biblio MCP search_books completed (%d results)", len(result["books"]))
             return result
-        except (AnnaError, httpx.HTTPError) as error:
-            raise ToolError(f"The catalogue is unavailable. Try again later. ({error})") from error
+        except (RuntimeError, OSError, httpx.HTTPError) as error:
+            raise ToolError(str(error)) from error
 
     if download_directory is None and remote is None:
         return server
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True))
     async def download_book(
-        md5: Annotated[str, Field(pattern=r"^[0-9a-fA-F]{32}$")],
+        md5: Annotated[str, Field(pattern=r"^[0-9a-fA-F]{32}$")] | None = None,
         isbn: Annotated[str, Field(max_length=32)] | None = None,
         format: Annotated[str, Field(pattern=r"^[a-zA-Z0-9]{1,12}$")] | None = None,
+        source_id: Annotated[str, Field(pattern=r"^(?:gutenberg:[0-9]+|doab:[0-9a-f]{24}|openlibrary:OL[0-9]+[MW])$")] | None = None,
     ) -> dict[str, str]:
-        """Retrieve the selected file. Pass ISBN and format to constrain replacement copies."""
+        """Retrieve an authorised open file by source_id; legacy MD5 requires an exact ISBN."""
+        if bool(md5) == bool(source_id):
+            raise ToolError("Choose exactly one source_id or legacy MD5.")
+        identifier = source_id or md5.lower()
         edition = canonical_isbn(isbn) if isbn is not None else None
         if isbn is not None and edition is None:
             raise ToolError("Give a valid ISBN-10 or ISBN-13.")
+        if md5 and not edition:
+            raise ToolError("Legacy MD5 requires an exact ISBN. Choose an open source_id from search.")
         extension = format.lower() if format else None
         if remote is not None:
             try:
-                job_id = remote.submit(md5.lower(), edition, extension)
+                job_id = remote.submit(identifier, edition, extension)
             except RuntimeError as error:
                 raise ToolError(str(error)) from error
             return {"job_id": job_id, "status": "pending"}
 
-        def transfer():
-            env = anonymous_environment()
-            env["FOLIO_OPEN"] = "0"
-            with catalogue_client() as client:
-                return download(
-                    client, md5.lower(), download_directory, env,
-                    isbn=edition, ext=extension,
-                )
-
         try:
-            result = await asyncio.to_thread(transfer)
-        except (AnnaError, httpx.HTTPError, OSError, RuntimeError) as error:
+            result = await asyncio.to_thread(download_open, identifier, download_directory, isbn=edition, ext=extension)
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
             raise ToolError(str(error)) from error
         if result.path is None or result.md5 is None:
             raise ToolError(f"The download ended without a file (exit code {result.status}).")
-        return {"path": str(result.path), "md5": result.md5}
+        return {"path": str(result.path), "md5": result.md5, "sha256": result.sha256,
+                "format": result.format, "source_id": result.source_id}
 
     if remote is not None:
         @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))

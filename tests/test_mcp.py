@@ -27,48 +27,77 @@ from biblio_cli.remote_downloads import RemoteDownloads
 class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_hosted_mode_exposes_only_search_and_returns_structured_results(self):
         record = {
-            "title": "Germinal", "author": "Émile Zola", "language": "fr",
-            "format": "epub", "size": "1 MB", "md5": "1" * 32,
+            "title": "Germinal",
+            "author": "Émile Zola",
+            "language": "fr",
+            "format": "epub",
+            "size": "",
+            "md5": "",
+            "source_id": "gutenberg:123",
         }
-        client = self.enterContext(patch.object(mcp_server, "catalogue_client")).return_value.__enter__.return_value
-        client.search.return_value = [SimpleNamespace(**record)]
+        outcome = {
+            "books": [record],
+            "sources": [{"source": "gutenberg", "status": "ok"}],
+        }
+        search = self.enterContext(
+            patch.object(mcp_server, "catalogue_search", return_value=outcome)
+        )
         async with Client(mcp_server.create_server(None)) as session:
             tools = (await session.list_tools()).tools
-            result = await session.call_tool("search_books", {"query": "Germinal", "language": "FR", "format": "EPUB"})
+            result = await session.call_tool(
+                "search_books",
+                {"query": "Germinal", "language": "FR", "format": "EPUB"},
+            )
         self.assertEqual([tool.name for tool in tools], ["search_books"])
         self.assertTrue(tools[0].annotations.read_only_hint)
         self.assertFalse(result.is_error)
-        self.assertEqual(result.structured_content, {"books": [record]})
-        client.search.assert_called_once_with("Germinal", lang="fr", ext="epub", sort="", page=1)
+        self.assertEqual(result.structured_content, outcome)
+        search.assert_called_once_with("Germinal", lang="fr", ext="epub", limit=10)
 
-    async def test_local_download_returns_the_replacement_md5_and_destination(self):
+    async def test_local_download_returns_verified_checksums_and_source(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         saved = directory / "book.epub"
-        replacement_md5 = "2" * 32
-        client = self.enterContext(patch.object(mcp_server, "catalogue_client")).return_value.__enter__.return_value
-        download = self.enterContext(patch.object(mcp_server, "download", return_value=DownloadResult(0, saved, replacement_md5)))
-        self.enterContext(patch.dict("os.environ", {"AA_KEY": "unused", "ANNA_COOKIES": "unused"}))
+        download = self.enterContext(
+            patch.object(
+                mcp_server,
+                "download_open",
+                return_value=DownloadResult(
+                    0, saved, "2" * 32, "3" * 64, "epub", "gutenberg:123"
+                ),
+            )
+        )
         async with Client(mcp_server.create_server(directory)) as session:
             tools = (await session.list_tools()).tools
-            result = await session.call_tool("download_book", {
-                "md5": "A" * 32, "isbn": "978-2-226-47363-9", "format": "EPUB",
-            })
-        self.assertEqual({tool.name for tool in tools}, {"search_books", "download_book"})
+            result = await session.call_tool(
+                "download_book", {"source_id": "gutenberg:123", "format": "EPUB"}
+            )
+        self.assertEqual(
+            {tool.name for tool in tools}, {"search_books", "download_book"}
+        )
         self.assertFalse(result.is_error)
-        self.assertEqual(result.structured_content, {"path": str(saved), "md5": replacement_md5})
-        args, kwargs = download.call_args
-        self.assertEqual(args[:3], (client, "a" * 32, directory))
-        self.assertFalse({"AA_KEY", "ANNA_COOKIES"} & args[3].keys())
-        self.assertEqual(args[3]["FOLIO_OPEN"], "0")
-        self.assertEqual(kwargs, {"isbn": "9782226473639", "ext": "epub"})
+        self.assertEqual(
+            result.structured_content,
+            {
+                "path": str(saved),
+                "md5": "2" * 32,
+                "sha256": "3" * 64,
+                "format": "epub",
+                "source_id": "gutenberg:123",
+            },
+        )
+        download.assert_called_once_with(
+            "gutenberg:123", directory, isbn=None, ext="epub"
+        )
 
     async def test_invalid_isbn_stops_before_contacting_the_catalogue(self):
-        client = self.enterContext(patch.object(mcp_server, "catalogue_client"))
+        download = self.enterContext(patch.object(mcp_server, "download_open"))
         async with Client(mcp_server.create_server(Path.cwd())) as session:
-            result = await session.call_tool("download_book", {"md5": "1" * 32, "isbn": "123"})
+            result = await session.call_tool(
+                "download_book", {"md5": "1" * 32, "isbn": "123"}
+            )
         self.assertTrue(result.is_error)
         self.assertIn("valid ISBN", result.content[0].text)
-        client.assert_not_called()
+        download.assert_not_called()
 
     async def test_remote_download_can_be_read_via_mcp_and_the_temporary_url(self):
         token = "this-is-a-test-token-12345678"
@@ -82,9 +111,13 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             path.write_bytes(payload)
             return path
 
-        self.enterContext(patch("biblio_cli.remote_downloads.fetch_file", side_effect=fetch))
+        self.enterContext(
+            patch("biblio_cli.remote_downloads.fetch_file", side_effect=fetch)
+        )
         async with Client(server) as session:
-            started = await session.call_tool("download_book", {"md5": "1" * 32})
+            started = await session.call_tool(
+                "download_book", {"source_id": "gutenberg:123"}
+            )
             self.assertFalse(started.is_error)
             job_id = started.structured_content["job_id"]
             self.assertEqual(started.structured_content["status"], "pending")
@@ -102,7 +135,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(unauthorized.status_code, 401)
             response = await client.get(status["url"])
             self.assertEqual(response.status_code, 200)
-            self.assertIn('filename="book.epub"', response.headers["content-disposition"])
+            self.assertIn(
+                'filename="book.epub"', response.headers["content-disposition"]
+            )
             self.assertEqual(response.content, payload)
             remote._expire(job_id)
             self.assertEqual((await client.get(status["url"])).status_code, 404)

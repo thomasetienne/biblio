@@ -26,6 +26,7 @@ class Job:
     status: str = "pending"
     path: Path | None = None
     md5: str = ""
+    sha256: str = ""
     error: str = ""
 
 
@@ -54,6 +55,8 @@ class RemoteDownloads:
             job.path = await fetch_file(folder, md5, isbn, extension)
             with job.path.open("rb") as file:
                 job.md5 = file_digest(file, "md5").hexdigest()
+            with job.path.open("rb") as file:
+                job.sha256 = file_digest(file, "sha256").hexdigest()
             job.status = "ready"
         except (OSError, RuntimeError) as error:
             job.status = "failed"
@@ -70,7 +73,7 @@ class RemoteDownloads:
         job = self.jobs[key]
         data = {"job_id": key, "status": job.status}
         if job.status == "ready" and job.path is not None:
-            data.update(name=job.path.name, md5=job.md5, url=f"{self.base_url}/files/{key}")
+            data.update(name=job.path.name, md5=job.md5, sha256=job.sha256, format=job.path.suffix.lstrip("."), url=f"{self.base_url}/files/{key}")
             if job.path.stat().st_size <= RESOURCE_LIMIT:
                 data["resource_uri"] = f"biblio://download/{key}"
         if job.error:

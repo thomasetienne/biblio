@@ -1,64 +1,52 @@
 # Biblio
 
-**Find ebooks in Anna’s Archive and save them from your terminal.** Search by title, author, or ISBN, then select a result. Biblio tries available sources without a membership key and verifies the file against the catalogue checksum.
+**Find books by title, author or ISBN, then retrieve verified open ebooks.** Search Open Library, Project Gutenberg and DOAB independently. Each result includes its source, edition information and access status.
 
 [![CI](https://github.com/thomasetienne/biblio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thomasetienne/biblio/actions/workflows/ci.yml) · [Download](https://github.com/thomasetienne/biblio/releases/latest) · [Français](docs/README.fr.md)
 
 ## Try it
 
-With [uv](https://docs.astral.sh/uv/) installed, try a verified download of Jane Austen’s *Pride and Prejudice*. This command uses the catalogue checksum for the [Project Gutenberg edition](https://www.gutenberg.org/ebooks/1342).
+With [uv](https://docs.astral.sh/uv/) installed, try a verified EPUB from Project Gutenberg.
 
 ```bash
-wheel='https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1'
+wheel='https://github.com/thomasetienne/biblio/releases/download/v0.8.0/biblio_cli-0.8.0-py3-none-any.whl'
 demo_dir="$(mktemp -d)"
-uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
+uvx --python 3.11 --from "$wheel" biblio get gutenberg:41510 --ext epub -o "$demo_dir"
 ```
-
-Biblio tries the available mirrors and prints the path of the verified EPUB in the temporary directory. To try the live catalogue, run this in the same shell.
-
-```bash
-uvx --python 3.11 --from "$wheel" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
-```
-
-The live results can include annotations and adaptations. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
-
-## Install
 
 Install Biblio to keep the command on your PATH.
 
 ```bash
-uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1"
-biblio search
+uv tool install --upgrade "$wheel"
+biblio search 'The Psychology of Salesmanship Atkinson'
+biblio search 'Consumer Behavior and Marketing' --source doab --details
+biblio search '9781941631799' --details
 ```
 
-![Terminal run showing three Pride and Prejudice EPUB results and a successful download](docs/terminal-demo.png)
-
-Downloads go to `~/Downloads` by default. Use `-o DIR` to change the destination, or `--ext epub` to narrow the results.
+Downloads go to `~/Downloads` by default. Use `-o DIR` to change the destination. Select the `source_id` of the exact result. Gutenberg checks the individual item’s rights. DOAB uses the open download link in its catalogue, including publisher links. Open Library reports exact-edition reading and lending links where available. `biblio import` verifies and copies local ebooks you have already acquired.
 
 ```bash
-biblio search "Jane Austen" --ext epub --download
-biblio get MD5 --isbn ISBN --ext epub
+biblio search 'Jane Austen' --source gutenberg --download
+biblio get gutenberg:1342 --ext epub
+biblio import ./my-book.pdf -o "$demo_dir"
 ```
 
-See the tested workflows for importing a downloaded EPUB into Calibre or Bookery and opening it in Bookokrat. [EPUB workflows](https://github.com/thomasetienne/biblio/discussions/2)
+## Structured results and access
 
-## Use search in scripts
+`--json` retains the JSON array of books with the previous title, author, language, format, size and MD5 keys. `source_id`, `source`, `provenance`, `access`, `isbn`, `availability` and `rights` identify the edition and its access evidence. The old MD5 field is empty for new bibliographic records because the file checksum is unknown until transfer. Use `--details` for an envelope with `books` and `sources`. A cache miss or source error is listed separately from an empty successful result. A search with no books and any failed source exits nonzero. Diagnostics are on stderr.
 
 ```bash
-biblio search "Pride and Prejudice Jane Austen" --ext epub --json | jq -r '.[].md5'
+biblio search 'Atkinson salesmanship' --details
+biblio search 'Pride and Prejudice' --source gutenberg --json | jq -r '.[].source_id'
 ```
 
-`--json` requires a query and writes a single array with `title`, `author`, `language`, `format`, `size`, and `md5`. An empty result is `[]`. Errors go to stderr and return a nonzero exit status. To choose a file interactively, run a separate search with `--download`.
+The `access` field describes catalogue evidence. `candidate` means Gutenberg rights and file availability are checked on selection. `open_download` identifies a DOAB download link. `metadata`, `read_online`, `borrow` and `restricted` describe notice or reader access. Exact ISBN and format constraints apply when retrieving files. A legacy MD5 requires an ISBN and Biblio will use an eligible exact open edition if unique. After successful transfer the CLI prints the path on stdout, and the format and SHA-256 on stderr. MCP returns the same information as fields.
 
-## What happens when a source fails?
+Open Library lookups are cached for a day. Gutenberg and DOAB official indexes are refreshed after seven days and can be reused during outages. Rate-limit responses set a local cooldown. `BIBLIO_CACHE_DIR` changes the cache location. `BIBLIO_USER_AGENT` can include a contact address for library API requests. Format and language metadata can be unknown. Work-level Open Library results list edition identifiers for further exact-edition searches. [Design and limits](docs/design.md) · [Gutenberg catalogue](https://www.gutenberg.org/ebooks/offline_catalogs.html) · [DOAB metadata](https://doabooks.org/en/librarians/doab-metadata) · [Open Library Read API](https://openlibrary.org/dev/docs/api/read)
 
-Biblio tries LibGen and IPFS, then the public HTTP servers listed on Anna’s Archive. A server may have a countdown. Biblio verifies the ISBN before substituting a copy and keeps the selected format when known. Use `--isbn` to specify the edition when the original record is ambiguous or has no ISBN. Biblio verifies files before saving them and adds a suffix if a name is taken. [See the design and trade-offs](docs/design.md).
+## MCP and plugins
 
-Search requires a live connection. Availability depends on the active sources and public access limits. Publishing a file requires a destination with hard-link support, such as APFS or ext4.
-
-## Use Biblio from an MCP client
-
-The optional `mcp` extra adds `biblio-mcp`. The Codex marketplace archive bundles a ready-to-install local plugin. To host Biblio remotely, deploy the Docker image and configure a private token or ChatGPT OAuth with Google through Firebase Authentication. [Plugin packages](docs/plugins.md) · [Setup and deployment](docs/mcp.md)
+The optional `mcp` extra adds `biblio-mcp`. The Codex marketplace archive bundles a local plugin, and the HTTP template supports the existing private server configuration. [Plugin packages](docs/plugins.md) · [Setup and deployment](docs/mcp.md)
 
 ## Build and test
 

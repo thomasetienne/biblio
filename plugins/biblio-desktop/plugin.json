@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "biblio-desktop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Search and retrieve ebooks in desktop chats using Biblio MCP.",
   "author": {"name": "Thomas Etienne", "url": "https://github.com/thomasetienne"},
   "repository": "https://github.com/thomasetienne/biblio",

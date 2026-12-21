@@ -30,6 +30,9 @@ class DownloadResult:
     status: int
     path: Path | None = None
     md5: str | None = None
+    sha256: str | None = None
+    format: str | None = None
+    source_id: str | None = None
 
 
 def anonymous_environment() -> dict[str, str]:

@@ -1,5 +1,11 @@
 # Historique
 
+## 0.8.0 — 2026-12-21
+
+- Recherche indépendante via Open Library, Gutenberg et DOAB, avec identifiants de provenance, accès par édition, cache et état des sources.
+- Téléchargement de fichiers ouverts et import local contrôlés, PDF/EPUB et SHA-256.
+- CLI et MCP mis à jour avec `source_id`, maintien du format JSON et du packaging desktop.
+
 ## 0.7.0 — 2026-12-08
 
 - Permet de connecter le serveur MCP HTTP à ChatGPT par OAuth, avec autorisation privée et stockage persistant des accès.

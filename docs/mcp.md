@@ -21,7 +21,7 @@ command = "/chemin/absolu/biblio/.venv/bin/biblio-mcp"
 tool_timeout_sec = 600
 ```
 
-`search_books` cherche par titre, auteur ou ISBN et renvoie le MD5 de chaque copie. `download_book` reçoit le MD5 choisi et, si disponibles, l’ISBN et le format à respecter en cas de remplacement. Le résultat donne le chemin du fichier et le MD5 effectivement téléchargé.
+`search_books` cherche par titre, auteur ou ISBN et renvoie les notices avec `source_id`, provenance, droits, accès et états des fournisseurs. `download_book` reçoit le `source_id` choisi et, si disponibles, l’ISBN exact et le format. Un ancien MD5 requiert l’ISBN. Le résultat donne le chemin, le format, le SHA-256 et le MD5 effectivement calculés.
 
 ## Recherche à distance sur Cloud Run
 
@@ -69,7 +69,7 @@ https://ton-domaine.up.railway.app/mcp
 
 Ce mode transmet les appels au serveur Railway. Les liens temporaires et les ressources MCP restent disponibles.
 
-`download_book` renvoie un identifiant aussitôt. `download_status` permet au client de suivre le transfert. Une fois prêt, le résultat contient le MD5 et une URL temporaire qui livre le fichier sous son nom d’origine. Pour les fichiers jusqu’à 8 Mio, il contient aussi une URI que les clients compatibles peuvent lire via `resources/read`. La disponibilité des octets via MCP et l’affichage d’une pièce jointe dans le chat dépendent des capacités du client.
+`download_book` renvoie un identifiant aussitôt. `download_status` permet au client de suivre le transfert. Une fois prêt, le résultat contient les empreintes MD5 et SHA-256, le format et une URL temporaire qui livre le fichier sous son nom d’origine. Pour les fichiers jusqu’à 8 Mio, il contient aussi une URI que les clients compatibles peuvent lire via `resources/read`. La disponibilité des octets via MCP et l’affichage d’une pièce jointe dans le chat dépendent des capacités du client.
 
 Le serveur accepte un téléchargement à la fois, jusqu’à 32 Mio par fichier. Les résultats restent accessibles 15 minutes tant que l’instance ne redémarre pas. L’URL du fichier donne accès à quiconque la possède pendant cette fenêtre. L’endpoint MCP accepte le jeton Desktop ou un jeton OAuth valide.
 
