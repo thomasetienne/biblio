@@ -1,75 +1,96 @@
-# Biblio
+# Biblio master
 
-**Find ebooks in Anna’s Archive and save them from your terminal.** Search by title, author, or ISBN, then select a result. Biblio tries available sources without a membership key and verifies the file against the catalogue checksum.
+Fork local de Biblio v0.7.0 pour Python 3.11+. Le catalogue interroge LibGen, Z-Library et WeLib en parallèle. Le téléchargement essaie ces sources dans cet ordre, avec vérification MD5 avant publication. Les torrents ont leur propre index. Le fork fournit la CLI et le module Python `biblio_cli`.
 
-[![CI](https://github.com/thomasetienne/biblio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thomasetienne/biblio/actions/workflows/ci.yml) · [Download](https://github.com/thomasetienne/biblio/releases/latest) · [Français](docs/README.fr.md)
+## Installation
 
-## Try it
-
-With [uv](https://docs.astral.sh/uv/) installed, try a verified download of Jane Austen’s *Pride and Prejudice*. This command uses the catalogue checksum for the [Project Gutenberg edition](https://www.gutenberg.org/ebooks/1342).
-
-```bash
-wheel='https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1'
-demo_dir="$(mktemp -d)"
-uvx --python 3.11 --from "$wheel" biblio get 51d2b22ca12a8b470b51f543298b34c9 --ext epub -o "$demo_dir"
+```sh
+uv sync --python 3.11
+source .venv/bin/activate
+biblio sources
 ```
 
-Biblio tries the available mirrors and prints the path of the verified EPUB in the temporary directory. To try the live catalogue, run this in the same shell.
+Avec pip, dans un environnement virtuel Python 3.11 ou supérieur, utiliser `python -m pip install .`.
 
-```bash
-uvx --python 3.11 --from "$wheel" biblio search "Pride and Prejudice Jane Austen" --ext epub --lang en --limit 5
+## Commandes
+
+```sh
+biblio search "python"
+biblio search "python" --lang en --ext pdf --limit 50 --json
+biblio search "python" --refresh --download
+biblio links "$MD5"
+biblio download "$MD5" -o ./livres
+biblio get "$MD5" -o ./livres
+biblio download --file md5.txt -o ./livres
+biblio download --resume -o ./livres
 ```
 
-The live results can include annotations and adaptations. [Share what worked or where you got stuck](https://github.com/thomasetienne/biblio/discussions/2).
+`MD5` désigne le hash de 32 caractères affiché par la recherche. Par défaut, toutes les langues et tous les formats sont acceptés. La limite s’applique à chaque source avant filtrage. La CLI affiche les erreurs par source sur stderr. Une recherche sans résultat renvoie le code 1.
 
-## Install
+Les fiches de même MD5 fusionnent en conservant les liens, les références et les métadonnées prioritaires. Deux fichiers de même titre avec des MD5 différents restent deux résultats. `links` résout les liens au moment de la demande. Certains liens expirent ou exigent une session. Seul le téléchargement valide le contenu.
 
-Install Biblio to keep the command on your PATH.
+Le fichier de lot contient un MD5 par ligne. Les doublons sont éliminés. La file SQLite conserve les tâches par dossier de destination. `--resume` réessaie les fichiers en attente ou en échec dans ce dossier, depuis le début du fichier. Les transferts terminés sont publiés sans écraser un fichier existant. Un lot avec un échec renvoie le code 1.
 
-```bash
-uv tool install --upgrade "https://github.com/thomasetienne/biblio/releases/download/v0.7.0/biblio_cli-0.7.0-py3-none-any.whl?download=1"
-biblio search
+## Sources et configuration
+
+Copier [mirrors.toml](src/biblio_cli/mirrors.toml) dans `~/.config/biblio/mirrors.toml` ou choisir un fichier avec `biblio --config ./miroirs.toml sources`. Les clés présentes remplacent les valeurs par défaut. Une liste vide désactive une source. `BIBLIO_CONFIG` sélectionne aussi ce fichier. `BIBLIO_HOME` déplace la base SQLite, par défaut dans `~/.cache/biblio`.
+
+- **LibGen** utilise le parseur de `lema-libgen` 2.0.1. Le SDK omet le MD5 dans son objet Book. Biblio lit donc la ligne HTML avec le SDK et extrait le MD5 de la même ligne. Le premier miroir qui renvoie un catalogue valide gagne. Le téléchargement résout les liens des miroirs successifs avec HTTPX.
+- **Z-Library** utilise directement l’eAPI. La recherche anonyme passe par `/eapi/book/search`. Une fiche incomplète peut être complétée par `/eapi/book/{id}/{hash}`. Pour le téléchargement, définir `BIBLIO_Z_EMAIL`, `BIBLIO_Z_PASSWORD` et `BIBLIO_Z_DOMAIN` dans l’environnement. Le domaine personnel est un nom d’hôte sans protocole. Les identifiants sont envoyés uniquement à ce domaine en HTTPS. Les quotas dépendent du compte. La liste publique de `/eapi/info/domains` ne suffit pas à identifier un domaine personnel.
+- **WeLib** lit les fiches HTML et les liens `auto_download`. Le téléchargement par MD5 peut essayer cette route directement. Un hCaptcha est signalé comme blocage.
+- **Navigateur** facultatif pour les pages HTML de vérification. Installer avec `uv sync --extra browser` puis `uv run playwright install chromium` et régler `browser = true`. La résolution d’un hCaptcha reste manuelle.
+
+Le cache de recherche expire par défaut après 86 400 secondes. Les erreurs ne sont pas mises en cache. `--refresh` force une nouvelle requête. `workers` limite le nombre de tâches concurrentes à 4 par défaut.
+
+## Catalogue hors ligne
+
+```sh
+biblio import catalogue.csv
+biblio import catalogue.jsonl
+biblio search "python" --offline
+biblio import --dump ./archives
 ```
 
-![Terminal run showing three Pride and Prejudice EPUB results and a successful download](docs/terminal-demo.png)
+L’import lit un CSV avec en-tête ou un objet JSON par ligne. Seul `md5` est obligatoire. Colonnes acceptées pour la recherche et l’affichage : `title`, `authors` ou `author`, `isbn`, `year`, `language`, `format` ou `extension`, `size` ou `filesize`. La recherche locale fait une correspondance par sous-chaîne dans le titre, les auteurs, l’ISBN et le MD5.
 
-Downloads go to `~/Downloads` by default. Use `-o DIR` to change the destination, or `--ext epub` to narrow the results.
+`--dump` récupère les volumes RAR du dernier dump LibGen et reprend un volume partiel avec HTTP Range. Prévoir plusieurs gigaoctets. L’extraction et l’export des données SQL en CSV ou JSONL sont des étapes manuelles avant l’import.
 
-```bash
-biblio search "Jane Austen" --ext epub --download
-biblio get MD5 --isbn ISBN --ext epub
+## Torrents
+
+```sh
+biblio torrent --collection libgen --limit 10
+biblio torrent --collection libgen
+biblio torrent "$MD5"
 ```
 
-See the tested workflows for importing a downloaded EPUB into Calibre or Bookery and opening it in Bookokrat. [EPUB workflows](https://github.com/thomasetienne/biblio/discussions/2)
+La première commande indexe jusqu’à dix nouveaux fichiers `.torrent`. La deuxième poursuit avec le reste de la collection. Les entrées de `[torrents]` peuvent aussi pointer vers un dossier local de fichiers `.torrent`. Chaque correspondance fournit le hash BitTorrent v1, le chemin du fichier, la provenance et un lien magnet. La recherche couvre les MD5 présents dans les chemins des fichiers du torrent. Un fichier encapsulé dans une archive sans MD5 visible nécessite un index externe.
 
-## Use search in scripts
+Biblio lit les métadonnées sans rejoindre l’essaim. **Un client BitTorrent peut partager les blocs déjà reçus pendant le téléchargement (leech) et continuer à les envoyer après la fin (seed).**
 
-```bash
-biblio search "Pride and Prejudice Jane Austen" --ext epub --json | jq -r '.[].md5'
+## Python
+
+```python
+import asyncio
+from biblio_cli import Biblio
+
+async def main():
+    async with Biblio() as client:
+        books = await client.search("python")
+        print(client.errors)
+        if books:
+            print(await client.links(books[0].md5))
+            print(await client.batch([book.md5 for book in books], "./livres"))
+
+asyncio.run(main())
 ```
 
-`--json` requires a query and writes a single array with `title`, `author`, `language`, `format`, `size`, and `md5`. An empty result is `[]`. Errors go to stderr and return a nonzero exit status. To choose a file interactively, run a separate search with `--download`.
+Les méthodes `client.import_books(path)` et `client.torrent(md5)` sont synchrones. `await client.index_torrents("libgen", limit=10)` alimente l’index. `await client.download(md5, directory)` renvoie un chemin ou lève `Unavailable` si aucun fichier ne passe la vérification.
 
-## What happens when a source fails?
+## Vérification
 
-Biblio tries LibGen and IPFS, then the public HTTP servers listed on Anna’s Archive. A server may have a countdown. Biblio verifies the ISBN before substituting a copy and keeps the selected format when known. Use `--isbn` to specify the edition when the original record is ambiguous or has no ISBN. Biblio verifies files before saving them and adds a suffix if a name is taken. [See the design and trade-offs](docs/design.md).
-
-Search requires a live connection. Availability depends on the active sources and public access limits. Publishing a file requires a destination with hard-link support, such as APFS or ext4.
-
-## Use Biblio from an MCP client
-
-The optional `mcp` extra adds `biblio-mcp`. The Codex marketplace archive bundles a ready-to-install local plugin. To host Biblio remotely, deploy the Docker image and configure a private token or ChatGPT OAuth with Google through Firebase Authentication. [Plugin packages](docs/plugins.md) · [Setup and deployment](docs/mcp.md)
-
-## Build and test
-
-Python 3.11+ is required. From the repository:
-
-```bash
-uv sync --locked --extra mcp
-uv run --locked --extra mcp python -m unittest discover -s tests -v
-SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --no-sources
+```sh
+uv run pytest -q
+BIBLIO_LIVE=1 uv run pytest -q tests/test_biblio.py::test_live_libgen
 ```
 
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-Maintained by [Thomas](https://github.com/thomasetienne).
+Les tests locaux utilisent des réponses HTTP contrôlées. Le test réseau exige un résultat LibGen réel. Le 25 décembre 2026, les cinq miroirs ont renvoyé une page nginx ou une page de connexion. Z-Library a refusé la recherche anonyme et WeLib a demandé un hCaptcha. Le répertoire des torrents LibGen a répondu et la recherche par MD5 a fonctionné sur un fichier réel.

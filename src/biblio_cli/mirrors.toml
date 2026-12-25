@@ -1,0 +1,12 @@
+libgen = ["https://libgen.li", "https://libgen.bz", "https://libgen.gl", "https://libgen.la", "https://libgen.vc"]
+zlibrary = ["https://z-lib.help"]
+welib = ["https://welib.gl"]
+cache_seconds = 86400
+timeout = 15
+workers = 4
+browser = false
+dump_url = "https://libgen.li/dbdumps/libgen/"
+
+[torrents]
+libgen = "https://libgen.li/torrents/libgen/"
+fiction = "https://libgen.li/torrents/fiction/"

@@ -1,25 +1,26 @@
-"""Chercher dans Anna’s Archive et récupérer l’édition choisie sans compte."""
-
 import argparse
-from importlib.metadata import version
+import asyncio
 import json
-from pathlib import Path
 import re
 import sys
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
 
-import httpx
-from anna.errors import AnnaError
+from .catalogue import canonical_isbn, digest
+from .client import ERRORS, Biblio
+from .downloads import DOWNLOADS, dump
+from .sources import Unavailable
 
-from .catalogue import MD5, book_details, canonical_isbn, catalogue_client, find_books
-from .downloads import DOWNLOADS, DownloadResult, anonymous_environment, download
-
-SORTS = ("relevance", "newest", "oldest", "largest", "smallest", "newest_added", "oldest_added")
-
-
-def md5_value(value):
-    if not MD5.fullmatch(value):
-        raise argparse.ArgumentTypeError("Le MD5 doit contenir 32 caractères hexadécimaux.")
-    return value.lower()
+SORTS = (
+    "relevance",
+    "newest",
+    "oldest",
+    "largest",
+    "smallest",
+    "newest_added",
+    "oldest_added",
+)
 
 
 def isbn_value(value):
@@ -29,94 +30,159 @@ def isbn_value(value):
     return normalized
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="biblio", description=__doc__)
-    parser.add_argument("--version", action="version", version=f"biblio {version('biblio-cli')}")
-    subcommands = parser.add_subparsers(dest="command", required=True)
-
-    find = subcommands.add_parser("search", help="Chercher dans le catalogue Anna’s Archive")
-    find.add_argument("query", nargs="?", metavar="TITRE", help="Invite si le titre est omis")
-    find.add_argument("--lang", help="Langue du résultat, par exemple fr ou en")
-    find.add_argument("--ext", help="Format du fichier, par exemple epub ou pdf")
-    find.add_argument("--sort", choices=SORTS, default="relevance", help="Tri Anna’s Archive")
-    find.add_argument("--limit", type=int, default=10, help="Nombre de résultats (10 par défaut)")
-    output = find.add_mutually_exclusive_group()
-    output.add_argument("--download", action="store_true", help="Choisir un résultat à télécharger")
-    output.add_argument("--json", action="store_true", help="Écrire les résultats en JSON, sans invite")
-    find.add_argument("--isbn", type=isbn_value, help="ISBN de l’édition pour le repli")
-    find.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
-
-    get = subcommands.add_parser("get", help="Télécharger la copie choisie et essayer les sources sans compte")
-    get.add_argument("md5", type=md5_value, metavar="MD5")
-    get.add_argument("--isbn", type=isbn_value, help="ISBN de l’édition pour le repli")
-    get.add_argument("--ext", help="Format à respecter lors du repli")
-    get.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
-
-    args = parser.parse_args(argv)
-    if args.command == "search":
-        if args.limit < 1:
-            parser.error("--limit doit être supérieur à zéro.")
-        if args.json and not (args.query and args.query.strip()):
-            parser.error("--json nécessite un titre, un auteur ou un ISBN en argument.")
-
-    env = anonymous_environment()
-    with catalogue_client() as client:
-        if args.command == "get":
-            return report_download(download(client, args.md5, args.output_dir, env, isbn=args.isbn, ext=args.ext))
-        if args.query is None:
-            args.query = input("Quel livre cherches-tu ? ").strip()
-            if not args.query:
-                return 0
-            args.download = True
-        return search(client, args, env)
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("entier strictement positif requis")
+    return number
 
 
-def search(client, args, env):
-    records = find_books(
-        client, args.query, lang=args.lang, ext=args.ext,
-        sort="" if args.sort == "relevance" else args.sort, limit=args.limit,
+def parser():
+    cli = argparse.ArgumentParser(prog="biblio")
+    cli.add_argument(
+        "--version", action="version", version=f"biblio {version('biblio-cli')}"
     )
-    if args.json:
-        print(json.dumps([book_details(record) for record in records]))
+    cli.add_argument("--config", type=Path)
+    commands = cli.add_subparsers(dest="command", required=True)
+    find = commands.add_parser("search")
+    find.add_argument("query", nargs="?")
+    find.add_argument("--lang")
+    find.add_argument("--ext")
+    find.add_argument("--sort", choices=SORTS, default="relevance")
+    find.add_argument("--limit", type=positive, default=25, help="limite par source")
+    find.add_argument("--isbn", type=isbn_value)
+    find.add_argument("--offline", action="store_true")
+    find.add_argument("--refresh", action="store_true")
+    output = find.add_mutually_exclusive_group()
+    output.add_argument("--download", action="store_true")
+    output.add_argument("--json", action="store_true")
+    get = commands.add_parser("download", aliases=["get"])
+    get.add_argument("md5", nargs="*", type=digest)
+    get.add_argument("--file", type=Path)
+    get.add_argument("--resume", action="store_true")
+    get.add_argument("--isbn", type=isbn_value)
+    get.add_argument("--ext")
+    for command in (get, find):
+        command.add_argument("-o", "--output-dir", type=Path, default=DOWNLOADS)
+    commands.add_parser("links").add_argument("md5", type=digest)
+    commands.add_parser("sources")
+    torrent = commands.add_parser("torrent")
+    choice = torrent.add_mutually_exclusive_group(required=True)
+    choice.add_argument("md5", nargs="?", type=digest)
+    choice.add_argument("--collection")
+    torrent.add_argument("--limit", type=positive)
+    load = commands.add_parser("import")
+    choice = load.add_mutually_exclusive_group(required=True)
+    choice.add_argument("path", nargs="?", type=Path)
+    choice.add_argument("--dump", type=Path, metavar="DOSSIER")
+    return cli
+
+
+def size_bytes(book):
+    match = re.match(r"([\d.,]+)\s*([KMG]?)", book.size, re.IGNORECASE)
+    if not match:
         return 0
+    units = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}
+    return float(match[1].replace(",", ".")) * units[match[2].upper()]
 
-    if not records:
-        print("Aucun résultat avec un MD5 dans Anna’s Archive.", file=sys.stderr)
+
+async def search(client, args):
+    query = args.isbn or args.query or input("Titre, auteur ou ISBN > ")
+    books = await client.search(
+        query, args.limit, offline=args.offline, refresh=args.refresh
+    )
+    for source, error in client.errors.items():
+        print(f"{source} indisponible — {error}", file=sys.stderr)
+    if args.lang:
+        aliases = {"fr": "french", "en": "english", "de": "german", "es": "spanish"}
+        lang = args.lang.lower()
+        books = [b for b in books if b.language.lower() in (lang, aliases.get(lang))]
+    if args.ext:
+        books = [b for b in books if b.format == args.ext.lower()]
+    if args.sort != "relevance":
+        key = {
+            "newest": "year",
+            "oldest": "year",
+            "newest_added": "added",
+            "oldest_added": "added",
+        }.get(args.sort)
+        books.sort(
+            key=(lambda b: getattr(b, key)) if key else size_bytes,
+            reverse=args.sort in ("newest", "newest_added", "largest"),
+        )
+    if args.json:
+        print(json.dumps([asdict(book) for book in books], ensure_ascii=False))
+    if not books:
+        print("Aucun résultat dans les sources consultées.", file=sys.stderr)
         return 1
-
-    for number, record in enumerate(records, start=1):
-        details = " · ".join(filter(None, (record.author, record.language, record.format, record.size)))
-        print(f"{number:>2}. {record.title}\n    {details}\n    {record.md5}")
-
+    if not args.json:
+        for i, book in enumerate(books, 1):
+            print(f"{i:>3}. {book.title} — {', '.join(book.authors)}")
+            print(
+                f"     {book.md5}  {book.source}  {book.year} {book.language} {book.format} {book.size}"
+            )
     if args.download:
-        choice = input("Numéro du livre à télécharger (Entrée pour quitter) : ").strip()
+        choice = input("Numéro du livre à télécharger (Entrée pour quitter) > ").strip()
         if choice:
-            if not re.fullmatch(r"[0-9]{1,6}", choice) or not 1 <= int(choice) <= len(records):
-                raise RuntimeError("Choisis un numéro affiché dans la liste.")
-            record = records[int(choice) - 1]
-            return report_download(download(
-                client, record.md5.lower(), args.output_dir, env,
-                isbn=args.isbn or canonical_isbn(args.query), ext=args.ext, selected_format=record.format,
-            ))
+            if not choice.isdigit() or not 1 <= int(choice) <= len(books):
+                raise ValueError("numéro hors liste")
+            print(await client.download(books[int(choice) - 1].md5, args.output_dir))
     return 0
 
 
-def report_download(result: DownloadResult) -> int:
-    if result.path is not None:
-        print(result.path)
-    return result.status
+async def run(args):
+    async with Biblio(config=args.config) as client:
+        if args.command == "search":
+            return await search(client, args)
+        if args.command in ("download", "get"):
+            ids = args.md5
+            if args.file:
+                ids.extend(args.file.read_text().split())
+            if not ids and not args.resume:
+                raise ValueError("indiquer un MD5, --file ou --resume")
+            if args.isbn:
+                await client.search(args.isbn)
+            if args.ext:
+                for md5 in ids:
+                    book = client.storage.lookup(digest(md5))
+                    if args.ext and book.format and book.format != args.ext.lower():
+                        raise ValueError("format différent de celui de la fiche")
+            results = await client.batch(ids, args.output_dir, resume=args.resume)
+            for md5, path in results.items():
+                print(md5, path or "échec")
+            return int(any(path is None for path in results.values()))
+        if args.command == "links":
+            print(*await client.links(args.md5), sep="\n")
+        elif args.command == "sources":
+            for item in await client.sources():
+                print(item["source"], item["mirror"], item["status"])
+        elif args.command == "import":
+            if args.dump:
+                print(await dump(client.client, client.config["dump_url"], args.dump))
+            else:
+                print(client.import_books(args.path), "fiches importées")
+        elif args.collection:
+            result = await client.index_torrents(args.collection, args.limit)
+            print(json.dumps(result, ensure_ascii=False))
+            return int(bool(result["errors"]))
+        else:
+            matches = client.torrent(args.md5)
+            if not matches:
+                raise Unavailable("MD5 absent de l’index torrent local")
+            print(json.dumps(matches, ensure_ascii=False))
+    return 0
 
 
-def entrypoint():
+def main(argv=None):
+    args = parser().parse_args(argv)
     try:
-        return main()
-    except (RuntimeError, OSError, AnnaError, httpx.HTTPError) as error:
-        print(f"biblio — {error}", file=sys.stderr)
+        return asyncio.run(run(args))
+    except (*ERRORS, EOFError) as exc:
+        print(exc, file=sys.stderr)
         return 1
-    except (EOFError, KeyboardInterrupt):
-        print(file=sys.stderr)
+    except KeyboardInterrupt:
         return 130
 
 
-if __name__ == "__main__":
-    raise SystemExit(entrypoint())
+def entrypoint():
+    raise SystemExit(main())

@@ -1,43 +1,8 @@
-"""Identifiants bibliographiques et données publiques d’Anna’s Archive."""
-
-import os
 import re
+from dataclasses import dataclass, field
+from html import unescape
 
-import httpx
-from anna.client import Client, DEFAULT_BASE_URL, DEFAULT_USER_AGENT
-from anna.parsing import Book
-from bs4 import BeautifulSoup
-
-MD5 = re.compile(r"[0-9a-f]{32}", re.IGNORECASE | re.ASCII)
-ISBN_TAB = re.compile(r"ISBN-(?:10|13)\s+([0-9Xx -]+)")
-
-
-def catalogue_client() -> Client:
-    return Client(
-        base_url=os.environ.get("ANNA_BASE_URL") or DEFAULT_BASE_URL,
-        user_agent=os.environ.get("ANNA_USER_AGENT") or DEFAULT_USER_AGENT,
-        timeout=20,
-    )
-
-
-def find_books(
-    client: Client, query: str, *, lang: str | None = None, ext: str | None = None,
-    sort: str = "", limit: int = 10,
-) -> list[Book]:
-    books = client.search(query, lang=lang, ext=ext, sort=sort, page=1)
-    formats = {part.strip().lower() for part in ext.split(",")} if ext else set()
-    return [book for book in books if MD5.fullmatch(book.md5) and (not formats or book.format in formats)][:limit]
-
-
-def book_details(book: Book) -> dict[str, str]:
-    return {
-        "title": book.title,
-        "author": book.author,
-        "language": book.language,
-        "format": book.format,
-        "size": book.size,
-        "md5": book.md5,
-    }
+from ._vendor.folio import safe
 
 
 def canonical_isbn(value: str) -> str | None:
@@ -48,7 +13,9 @@ def canonical_isbn(value: str) -> str | None:
         if sum((10 - index) * digit for index, digit in enumerate(digits)) % 11:
             return None
         prefix = "978" + value[:9]
-        total = sum((1, 3)[index % 2] * int(digit) for index, digit in enumerate(prefix))
+        total = sum(
+            (1, 3)[index % 2] * int(digit) for index, digit in enumerate(prefix)
+        )
         return prefix + str(-total % 10)
     if re.fullmatch(r"97[89][0-9]{10}", value):
         total = sum((1, 3)[index % 2] * int(digit) for index, digit in enumerate(value))
@@ -57,20 +24,62 @@ def canonical_isbn(value: str) -> str | None:
     return None
 
 
-def record_page(client: Client, md5: str) -> httpx.Response:
-    path = f"/md5/{md5}"
-    response = client.page(path)
-    if response.url.path.rstrip("/") != path:
-        raise RuntimeError(f"La fiche Anna’s Archive demandée est introuvable ({md5}).")
-    return response
+MD5 = re.compile(r"[0-9a-fA-F]{32}")
 
 
-def record_isbns(html: str) -> set[str]:
-    """Lit les identifiants de la fiche en excluant les références de la description."""
-    soup = BeautifulSoup(html, "html.parser")
-    identifiers = set()
-    for tab in soup.select(".js-md5-codes-tabs-tab"):
-        match = ISBN_TAB.fullmatch(tab.get_text(" ", strip=True))
-        if match and (isbn := canonical_isbn(match[1])):
-            identifiers.add(isbn)
-    return identifiers
+def digest(value: str) -> str:
+    if not MD5.fullmatch(value):
+        raise ValueError("MD5 attendu sur 32 caractères hexadécimaux")
+    return value.lower()
+
+
+@dataclass
+class Book:
+    md5: str
+    title: str = ""
+    authors: list[str] = field(default_factory=list)
+    year: str = ""
+    language: str = ""
+    format: str = ""
+    size: str = ""
+    source: str = ""
+    download_urls: list[str] = field(default_factory=list)
+    torrent_hash: str | None = None
+    references: list[str] = field(default_factory=list)
+    added: str = ""
+
+    def __post_init__(self):
+        self.md5 = digest(self.md5)
+        for key in ("title", "language", "format", "year", "size", "added"):
+            setattr(self, key, safe(unescape(str(getattr(self, key) or ""))).strip())
+        self.format = self.format.lower()
+        if isinstance(self.authors, str):
+            self.authors = [self.authors]
+        self.authors = [safe(unescape(str(a))) for a in self.authors if a]
+
+
+def merge(books):
+    unique = {}
+    for book in books:
+        if book.md5 not in unique:
+            unique[book.md5] = book
+            continue
+        first = unique[book.md5]
+        for key in (
+            "title",
+            "authors",
+            "year",
+            "language",
+            "format",
+            "size",
+            "torrent_hash",
+            "added",
+        ):
+            if not getattr(first, key):
+                setattr(first, key, getattr(book, key))
+        for key in ("download_urls", "references"):
+            items = getattr(first, key)
+            items.extend(item for item in getattr(book, key) if item not in items)
+        sources = first.source.split(",") + book.source.split(",")
+        first.source = ",".join(dict.fromkeys(filter(None, sources)))
+    return list(unique.values())
